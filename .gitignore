@@ -213,3 +213,7 @@ leg-widths.json
 *.uasset
 *.fmr
 *.fmo
+
+# Links to skills/, created by app.sh. The package audit rejects links.
+/.agents/skills/
+/.claude/skills/

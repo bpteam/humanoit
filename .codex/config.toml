@@ -1,0 +1,4 @@
+# ./app.sh starts this server. Every assistant shares it.
+[mcp_servers.humanoit]
+url = "http://127.0.0.1:5869/mcp"
+tool_timeout_sec = 960
