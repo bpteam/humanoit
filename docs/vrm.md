@@ -7,9 +7,11 @@
 | Pose | Strict T-pose with soles on the floor, 52 humanoid bones |
 | Expressions | All VRM presets, plus all 52 ARKit shapes as custom expressions under their ARKit names. `mouthClose` works on top of `jawOpen`, as in ARKit |
 | Gaze | Expression based. The rig has no eye bones |
-| Hair | Spring chains from the hairstyle's own locks |
+| Hair | Desktop: every hair of the groom as its own ribbon, over textured cards if the hairstyle uses **Hybrid**. Phones: textured cards only. Both swing on spring chains from the hairstyle's own locks |
 | Breasts | One spring on each side, tuned by the Dynamics settings |
 | Clothing | Springs on skirts, dresses and other hanging parts. Fitted clothes follow the body |
+
+The desktop file favors looks over size. A groom of 20,000 curly hairs takes about 2.5 million triangles and 100 MB. Turn on MSAA in the viewer, because single hairs are thinner than a pixel. For weaker devices export the phone version.
 
 Skin hidden under opaque clothing is removed. The phone version has fewer triangles, fewer springs and 1024 px skin tiles.
 

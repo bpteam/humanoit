@@ -6,6 +6,8 @@ import {arkitNames,mouthCloseShape,presets,expressionTable} from '../../src/vrm/
 import {fitTPose} from '../../src/vrm/pose.js'
 import {hideCovered,splitFace} from '../../src/vrm/geometry.js'
 import {smoothWeights,springExtension} from '../../src/vrm/springs.js'
+import {simplify,strandMesh,shadeScalp} from '../../src/vrm/strands.js'
+import {N,stride,guides} from '../../src/hair-studio/curves.js'
 
 const near=(a,b,e=1e-6)=>assert(Math.abs(a-b)<e,`${a} is not close to ${b}`)
 function skinned(geometry,bones,row=()=>[0,0]){
@@ -137,4 +139,37 @@ test('only the part of the skin that moves keeps the facial shapes',()=>{
   assert.equal(face.geometry.index.count+body.geometry.index.count,total)
   assert(face.geometry.morphAttributes.position?.length===1)
   assert(!body.geometry.morphAttributes.position?.length)
+})
+
+test('a ribbon drops points on a straight hair and keeps those of a curl',()=>{
+  const line=Array.from({length:21},(_,i)=>[.001*i,0,0]).flat()
+  const curl=Array.from({length:21},(_,i)=>[.006*Math.cos(i*.6),.006*Math.sin(i*.6),.001*i]).flat()
+  const straight=simplify(line),bent=simplify(curl)
+  assert.deepEqual([straight[0],straight.at(-1),bent[0],bent.at(-1)],[0,20,0,20])
+  assert(straight.length<=4)
+  assert(bent.length>14)
+})
+
+test('every hair becomes a ribbon that tapers and faces both ways',()=>{
+  const count=3,out=new Float32Array(count*stride)
+  for(let i=0;i<count;i++)for(let j=0;j<N;j++)out.set([.03*(i-1)+.004*Math.sin(j),1.71+.005*j,.01],i*stride+3*j)
+  const fibers={out,ids:Uint16Array.from([0,1,2]),shade:new Float32Array(count).fill(1)}
+  const studio={view:{fibers},scalp:{project(){}},locks:{fiberLocks:Uint16Array.from([0,1,1])}}
+  const look={hairColor:'#7a5230',groom:{width:100,edits:[],strandDetail:true,guideWidths:Array(guides).fill(100)}}
+  const {mesh,sky,lockIds,stations}=strandMesh(studio,look),{position,color}=mesh.geometry.attributes
+  assert.equal(lockIds.length,position.count)
+  assert.deepEqual([...new Set(lockIds)],[0,1])
+  assert.equal(Math.max(...stations),N-1)
+  assert([...position.array].every(Number.isFinite))
+  assert(color.array[0]>0)
+  const wide=i=>new T.Vector3().fromBufferAttribute(position,i).distanceTo(new T.Vector3().fromBufferAttribute(position,i+1))
+  near(wide(0),Math.PI*.00021*T.MathUtils.lerp(.74,1.26,.59),1e-5)
+  assert(wide(position.count-2)<.1*wide(0))
+  // Four triangles for each piece between two rows of the three ribbons.
+  assert.equal(mesh.geometry.index.count,12*(position.count/2-count))
+  const skin=new T.Mesh(new T.PlaneGeometry(.01,.01).translate(0,3,0),new T.MeshStandardMaterial())
+  shadeScalp(skin,sky,new T.Matrix4())
+  assert([...skin.geometry.attributes.color.array].every(v=>v===255))
+  studio.locks.fiberLocks=new Uint16Array(2)
+  assert.throws(()=>strandMesh(studio,look),/changed/)
 })

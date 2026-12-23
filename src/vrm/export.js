@@ -8,10 +8,11 @@ import {physicsSettings} from '../epic/breasts.js'
 import {fitTPose} from './pose.js'
 import {hideCovered,simplified,splitFace} from './geometry.js'
 import {expressionTable,mouthCloseShape} from './expressions.js'
+import {strandMesh,shadeScalp} from './strands.js'
 import {hairSprings,breastSprings,clothSprings,bodyColliders,smoothWeights,springExtension} from './springs.js'
 
 export const vrmTargets={
-  desktop:{hair:{chains:24,joints:4,soft:true},cloth:{sectors:12},teeth:.15},
+  desktop:{hair:{chains:24,joints:4,soft:true,strands:true},cloth:{sectors:12},teeth:.15},
   mobile:{hair:{chains:10,joints:3},cloth:{sectors:8},teeth:.05,ratio:.35,face:.5,textureSize:1024}
 }
 
@@ -83,6 +84,7 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
   if(!budget)throw Error('Unknown VRM target.')
   const {glb}=await import('../studio/rig-export.js')
   const state=neutralState(ctx.snapshot())
+  let strands
   try{
     await progress('Fitting the T-pose…')
     const pose=tPose(ctx,state)
@@ -116,7 +118,12 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
       if(hair&&studio?.locks){
         const {cards,clusters,rig}=studio.locks
         const matrix=new T.Matrix4().copy(ctx.stage.figure.group.matrixWorld).invert().multiply(studio.root.parent.matrixWorld)
-        springs.push(...hairSprings(out,bone('Head'),cards,{centers:rig.frames.centers,matrix},clusters.groups,state.look.groom,budget.hair))
+        if(budget.hair.strands){
+          await progress('Building hair strands…')
+          strands=strandMesh(studio,state.look)
+          shadeScalp(body,strands.sky,matrix)
+        }
+        springs.push(...hairSprings(out,bone('Head'),cards,{centers:rig.frames.centers,matrix},clusters.groups,state.look.groom,budget.hair,strands))
       }
       root.updateMatrixWorld(true)
       const eye=out.getObjectByName('Left eye')
@@ -166,7 +173,7 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
     }})
     return await withBakedHair(ctx,()=>glb(ctx.stage,name,Math.min(ctx.resolution||2048,budget.textureSize??Infinity),
       {state,shapes,game:{profile:'godot'},prepare,plugin,progress}))
-  }finally{ctx.draw();ctx.repaint()}
+  }finally{strands?.mesh.dispose();ctx.draw();ctx.repaint()}
 }
 
 export async function exportVrm(ctx,target='desktop',save){

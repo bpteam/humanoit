@@ -90,22 +90,32 @@ function hairMaterials(source,soft){
   return soft?[solid,source]:solid
 }
 
-export function hairSprings(out,head,cards,frames,groups,groom,{chains,joints,soft}){
+// `strands` holds the single hairs. A groom that the editor draws from strands
+// alone drops the cards, a hybrid one keeps them underneath.
+export function hairSprings(out,head,cards,frames,groups,groom,{chains,joints,soft},strands){
   const source=out.getObjectByName('Baked hair cards')
   if(!source)return []
   const {position}=source.geometry.attributes
   if(cards?.lockIds.length!==position.count)throw Error('The hair changed during export. Try again.')
   source.updateWorldMatrix(true,false)
-  const geometry=source.geometry.applyMatrix4(source.matrixWorld)
-  const mesh=new T.SkinnedMesh(geometry,hairMaterials(source.material,soft))
-  // Both passes draw the same triangles.
-  if(soft)for(const i of [0,1])geometry.addGroup(0,geometry.index.count,i)
-  mesh.name='Hair'
+  const layers=[]
+  const layer=(geometry,material,name,{lockIds,stations},matrix)=>{
+    geometry.applyMatrix4(matrix)
+    const mesh=new T.SkinnedMesh(geometry,material),count=geometry.attributes.position.count
+    mesh.name=name
+    out.add(mesh)
+    geometry.setAttribute('skinIndex',new T.BufferAttribute(new Uint16Array(count*4),4))
+    geometry.setAttribute('skinWeight',new T.BufferAttribute(new Float32Array(count*4),4))
+    mesh.bind(new T.Skeleton([head]),new T.Matrix4())
+    layers.push({mesh,lockIds,stations})
+  }
+  if(!strands||groom.renderMode!=='strands'){
+    // Both passes draw the same triangles.
+    if(soft)for(const i of [0,1])source.geometry.addGroup(0,source.geometry.index.count,i)
+    layer(source.geometry,hairMaterials(source.material,soft),'Hair',cards,source.matrixWorld)
+  }
+  if(strands)layer(strands.mesh.geometry,strands.mesh.material,'Hair strands',strands,frames.matrix)
   source.removeFromParent()
-  out.add(mesh)
-  geometry.setAttribute('skinIndex',new T.BufferAttribute(new Uint16Array(position.count*4),4))
-  geometry.setAttribute('skinWeight',new T.BufferAttribute(new Float32Array(position.count*4),4))
-  mesh.bind(new T.Skeleton([head]),new T.Matrix4())
   // Lock paths are in portrait space, a translated copy of model space with
   // the head's own rotation. The rest matrix of the source mesh bridges both.
   const point=(lock,j)=>new T.Vector3().fromArray(frames.centers,3*(lock*N+j)).applyMatrix4(frames.matrix)
@@ -120,14 +130,20 @@ export function hairSprings(out,head,cards,frames,groups,groom,{chains,joints,so
     if(length<.04)continue
     const count=length<.12?2:joints
     const stops=Array.from({length:count+1},(_,i)=>Math.round(2+(N-3)*i/count))
-    const nodes=chain(head,'Hair'+(c+1),stops.map(mean)),ids=extend(mesh,nodes.slice(0,-1))
+    const nodes=chain(head,'Hair'+(c+1),stops.map(mean)),ids=layers.map(({mesh})=>extend(mesh,nodes.slice(0,-1)))[0]
     for(const lock of members)owner.set(lock,{stops,ids})
     springs.push({name:'Hair '+(c+1),nodes,hitRadius:.012,stiffness:.5+1.8*stiffness,
       dragForce:.25+.45*damping,gravityPower:.06*clamp(length/.3,0,1)})
   }
-  for(let i=0;i<position.count;i++){
-    const row=owner.get(cards.lockIds[i])
-    writeRow(geometry,i,row?along(row.stops,cards.stations[i]).map(([k,w])=>[k<0?0:row.ids[k],w]):[[0,1]])
+  // Every layer lists the same joints in the same order.
+  for(const {mesh,lockIds,stations} of layers)for(let i=0;i<lockIds.length;i++){
+    const row=owner.get(lockIds[i])
+    writeRow(mesh.geometry,i,row?along(row.stops,stations[i]).map(([k,w])=>[k<0?0:row.ids[k],w]):[[0,1]])
+  }
+  // Hair has far more vertices than the body, so its weights take 16 bits.
+  for(const {mesh:{geometry}} of layers){
+    const packed=Uint16Array.from(geometry.attributes.skinWeight.array,w=>Math.round(65535*w))
+    geometry.setAttribute('skinWeight',new T.BufferAttribute(packed,4,true))
   }
   return springs
 }
@@ -146,7 +162,7 @@ export function breastSprings(out,chest,apexes,physics){
   if(!fields.length)return springs
   const p=new T.Vector3()
   out.traverse(mesh=>{
-    if(!mesh.isSkinnedMesh||mesh.name==='Hair')return
+    if(!mesh.isSkinnedMesh||mesh.name.startsWith('Hair'))return
     const {position}=mesh.geometry.attributes
     let ids
     for(let i=0;i<position.count;i++){
