@@ -7,7 +7,7 @@ import {withBakedHair} from '../hair-studio/bake.js'
 import {physicsSettings} from '../epic/breasts.js'
 import {fitTPose} from './pose.js'
 import {hideCovered,simplified,splitFace} from './geometry.js'
-import {expressionTable} from './expressions.js'
+import {expressionTable,mouthCloseShape} from './expressions.js'
 import {hairSprings,breastSprings,clothSprings,bodyColliders,smoothWeights,springExtension} from './springs.js'
 
 export const vrmTargets={
@@ -88,6 +88,7 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
     const pose=tPose(ctx,state)
     const m=ctx.fitIdentity(false,state),b=ctx.runtime.root
     const shapes=await transientShapes(b.head,performanceSettings(state),(i,n)=>progress('Fitting expressions · '+i+' / '+n))
+    shapes.push(mouthCloseShape(b.head,performanceSettings(state)))
     // Phones get brows and stubble as texture. Lashes stay geometry.
     if(target==='mobile'&&state.look.faceFidelity===true&&state.look.fiberOutput!=='none')state.look.fiberOutput='bake'
     ctx.stage.update(m,{...state.look,shade:'studio'},false)
@@ -98,6 +99,8 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
     async function prepare(out,assembly){
       await progress('Building springs…')
       delete assembly.writeFaceSkin
+      const info=out.userData.ultrahuman
+      info.limitations=info.limitations.filter(text=>text!=='No independent Mouth Close pose')
       out.updateMatrixWorld(true)
       const {root,skeleton}=assembly
       const bone=name=>skeleton.bones.find(b=>b.name===name)

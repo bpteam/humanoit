@@ -1,4 +1,24 @@
 import {expressionNames} from '../character/expressions.js'
+import {poseRaw} from '../rig/pose-review.js'
+
+// Saved projects fix the order of their 51 shapes, so the last ARKit shape
+// exists only in the VRM file.
+export const arkitNames=[...expressionNames,'mouthClose']
+
+// ARKit closes the lips on top of an open jaw: jawOpen and mouthClose at equal
+// weights give a lowered jaw with sealed lips. Alone, the shape has no meaning.
+export function mouthCloseShape(head,settings){
+  const pose=head.previewPose(settings),jaw={jawOpen:1}
+  const lips=Object.fromEntries(['UL','UR','DL','DR'].map(side=>['mouthLipsTogether'+side,1]))
+  const open=pose(poseRaw(head.rawControls,jaw)).slice()
+  const delta=pose(poseRaw(head.rawControls,{...jaw,...lips})).slice()
+  for(let i=0;i<delta.length;i++){
+    const d=delta[i]-open[i]
+    // Below one micrometre is solver noise, as in the other shapes.
+    delta[i]=Math.abs(d)<1e-6?0:d
+  }
+  return {name:'mouthClose',delta}
+}
 
 const both=(name,w)=>({[name+'Left']:w,[name+'Right']:w})
 export const presets={
@@ -35,6 +55,6 @@ export function expressionTable(json){
   const expression=recipe=>({isBinary:false,overrideBlink:'none',overrideLookAt:'none',overrideMouth:'none',
     morphTargetBinds:Object.entries(recipe).flatMap(([name,weight])=>(targets.get(name)??[]).map(t=>({...t,weight})))})
   const table=recipes=>Object.fromEntries(Object.entries(recipes).map(([id,recipe])=>[id,expression(recipe)]))
-  // Face trackers address the 51 captured shapes by their original names.
-  return {preset:table(presets),custom:table(Object.fromEntries(expressionNames.map(name=>[name,{[name]:1}])))}
+  // Face trackers address the 52 ARKit shapes by their original names.
+  return {preset:table(presets),custom:table(Object.fromEntries(arkitNames.map(name=>[name,{[name]:1}])))}
 }

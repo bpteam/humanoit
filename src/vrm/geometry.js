@@ -37,7 +37,7 @@ export async function simplified(geometry,ratio,error=.01){
   return subset(geometry,ids,{groups})
 }
 
-// Only the face moves with expressions. Splitting it off keeps 51 targets out
+// Only the face moves with expressions. Splitting it off keeps 52 targets out
 // of the body, where they would cost memory on every vertex.
 export function splitFace(mesh){
   const {geometry}=mesh,targets=geometry.morphAttributes.position

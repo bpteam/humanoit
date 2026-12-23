@@ -5,7 +5,7 @@
 | Part | What the file contains |
 | --- | --- |
 | Pose | Strict T-pose with soles on the floor, 52 humanoid bones |
-| Expressions | All VRM presets, plus the 51 ARKit shapes as custom expressions under their ARKit names |
+| Expressions | All VRM presets, plus all 52 ARKit shapes as custom expressions under their ARKit names. `mouthClose` works on top of `jawOpen`, as in ARKit |
 | Gaze | Expression based. The rig has no eye bones |
 | Hair | Spring chains from the hairstyle's own locks |
 | Breasts | One spring on each side, tuned by the Dynamics settings |

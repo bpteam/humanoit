@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import {expressionNames} from '../../src/character/expressions.js'
-import {presets,expressionTable} from '../../src/vrm/expressions.js'
+import {arkitNames,mouthCloseShape,presets,expressionTable} from '../../src/vrm/expressions.js'
 import {fitTPose} from '../../src/vrm/pose.js'
 import {hideCovered,splitFace} from '../../src/vrm/geometry.js'
 import {smoothWeights,springExtension} from '../../src/vrm/springs.js'
@@ -18,16 +18,31 @@ function skinned(geometry,bones,row=()=>[0,0]){
   return mesh
 }
 
-test('expressions cover every VRM preset and keep the 51 tracked shapes',()=>{
+test('expressions cover every VRM preset and all 52 ARKit shapes',()=>{
   const used=new Set(Object.values(presets).flatMap(r=>Object.keys(r)))
   for(const name of used)assert(expressionNames.includes(name),name)
   assert.deepEqual(Object.keys(presets).sort(),['aa','angry','blink','blinkLeft','blinkRight','ee','happy','ih','lookDown','lookLeft',
     'lookRight','lookUp','oh','ou','relaxed','sad','surprised'])
   const {preset,custom}=expressionTable({nodes:[{},{mesh:0},{mesh:1}],
     meshes:[{extras:{targetNames:['jawOpen','eyeBlinkLeft']}},{extras:{targetNames:['eyeBlinkLeft']}}]})
-  assert.equal(Object.keys(custom).length,51)
+  assert.equal(Object.keys(custom).length,52)
+  assert.equal(new Set(arkitNames).size,52)
   assert.deepEqual(preset.blinkLeft.morphTargetBinds,[{node:1,index:1,weight:1},{node:2,index:0,weight:1}])
   assert.deepEqual(custom.jawOpen.morphTargetBinds,[{node:1,index:0,weight:1}])
+})
+
+test('mouthClose added to jawOpen gives an open jaw with sealed lips',()=>{
+  const rawControls=['jawOpen',...['UL','UR','DL','DR'].map(s=>'mouthLipsTogether'+s)]
+  // The lips seal only against an open jaw. The solver reuses one buffer.
+  const buffer=new Float32Array(3),head={rawControls,previewPose:()=>raw=>{
+    buffer.set([-.03*raw[0],-.02*raw[0]*(1-raw[1]*raw[2]*raw[3]*raw[4]),1e-8*raw[1]])
+    return buffer
+  }}
+  const {name,delta}=mouthCloseShape(head,{})
+  assert.equal(name,'mouthClose')
+  assert.equal(delta[0],0)
+  near(delta[1],.02)
+  assert.equal(delta[2],0)
 })
 
 test('the T-pose solver levels arms, hands and digits on a bent skeleton',()=>{
