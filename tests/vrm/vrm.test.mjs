@@ -7,7 +7,7 @@ import {expressionNames} from '../../src/character/expressions.js'
 import {arkitNames,mouthCloseShape,presets,expressionTable} from '../../src/vrm/expressions.js'
 import {fitDirections,fitTPose} from '../../src/vrm/pose.js'
 import {finishCorrectives,unskinned} from '../../src/vrm/correctives.js'
-import {hideCovered,splitFace} from '../../src/vrm/geometry.js'
+import {hideCovered,shadeMouth,splitFace} from '../../src/vrm/geometry.js'
 import {necklace,smoothWeights,springExtension} from '../../src/vrm/springs.js'
 import {simplify,strandMesh,shadeScalp} from '../../src/vrm/strands.js'
 import {N,stride,guides} from '../../src/hair-studio/curves.js'
@@ -243,4 +243,17 @@ test('the direction solver aims one arm and reports what is left',()=>{
   }
   const dir=new T.Vector3(.2,-.6,.75).normalize().toArray()
   assert.ok(fitDirections(evaluate,[[{joint:'arm',to:'elbow',dir}]],{passes:6}).degrees<1)
+})
+
+test('the mouth darkens with depth and leaves the front teeth alone',()=>{
+  const geometry=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute([0,0,.1, 0,0,.096, 0,0,.08, 0,0,.03],3))
+  const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial())
+  shadeMouth(mesh)
+  const c=[0,1,2,3].map(i=>geometry.attributes.color.getX(i))
+  assert.equal(c[0],1);assert.equal(c[1],1)
+  assert.ok(c[2]<1&&c[2]>c[3]&&c[3]>0)
+  assert.ok(mesh.material.vertexColors)
+  geometry.setAttribute('color',new T.Float32BufferAttribute(Array(4).fill([.6,.2,.25]).flat(),3))
+  shadeMouth(mesh)
+  assert.ok(Math.abs(geometry.attributes.color.getY(0)-.2)<1e-6,'the tint of the gums stays')
 })

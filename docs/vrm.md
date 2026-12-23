@@ -15,7 +15,7 @@
 
 The desktop file favors looks over size. A groom of 20,000 curly hairs takes about 2.5 million triangles and 100 MB. Turn on MSAA in the viewer, because single hairs are thinner than a pixel. For weaker devices export the phone version.
 
-Skin hidden under opaque clothing is removed, so it cannot show through when a joint bends. Everything else in the desktop version keeps its full geometry, teeth included. The phone version has fewer triangles, fewer springs and 1024 px skin tiles.
+Teeth and tongue get darker with depth, as in the editor, because most viewers cast no shadow into the mouth. Skin hidden under opaque clothing is removed, so it cannot show through when a joint bends. Everything else in the desktop version keeps its full geometry, teeth included. The phone version has fewer triangles, fewer springs and 1024 px skin tiles.
 
 Update the model every frame with `vrm.update(delta)`. Springs, expressions and the skirt constraints all run there.
 

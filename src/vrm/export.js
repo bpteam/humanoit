@@ -6,7 +6,7 @@ import {gameRigProfiles} from '../rig/game.js'
 import {withBakedHair} from '../hair-studio/bake.js'
 import {physicsSettings} from '../epic/breasts.js'
 import {fitTPose} from './pose.js'
-import {hideCovered,simplified,splitFace} from './geometry.js'
+import {hideCovered,shadeMouth,simplified,splitFace} from './geometry.js'
 import {expressionTable,mouthCloseShape} from './expressions.js'
 import {sampleArms,finishCorrectives,extensionName} from './correctives.js'
 import {strandMesh,shadeScalp} from './strands.js'
@@ -141,10 +141,11 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
       const {body:torso,face}=splitFace(body)??{body},garments=[]
       out.traverse(o=>{if(o.isSkinnedMesh&&o.userData.ultrahumanGarment)garments.push(o)})
       hideCovered(torso,garments)
+      const teeth=out.getObjectByName('Teeth')
+      // Both arches move rigidly, so no expression depends on their density.
+      if(teeth&&budget.teeth)teeth.geometry=await simplified(teeth.geometry,budget.teeth,.02)
+      if(teeth)shadeMouth(teeth)
       if(budget.ratio){
-        const teeth=out.getObjectByName('Teeth')
-        // Both arches move rigidly, so no expression depends on their density.
-        if(teeth)teeth.geometry=await simplified(teeth.geometry,budget.teeth,.02)
         out.traverse(o=>{
           // Refraction costs a second pass over the scene in every frame.
           for(const mat of [o.material??[]].flat())if(mat.transmission)mat.transmission=0

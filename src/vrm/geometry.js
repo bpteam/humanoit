@@ -63,6 +63,21 @@ export function splitFace(mesh){
 }
 
 const opaque=mat=>!mat.transparent&&!mat.alphaTest&&!(mat.transmission>0)&&(mat.opacity??1)===1
+// Viewers cast no shadow into the mouth, so the tongue and molars would glow
+// between the lips. Darken them by their depth behind the front teeth.
+export function shadeMouth(mesh,{lit=.006,dark=.04,floor=.12}={}){
+  // Gums, tongue and enamel already keep their tints in the vertex colors.
+  const {position,color:tint}=mesh.geometry.attributes,color=new Float32Array(3*position.count)
+  let front=-Infinity
+  for(let i=0;i<position.count;i++)front=Math.max(front,position.getZ(i))
+  for(let i=0;i<position.count;i++){
+    const t=Math.min(1,Math.max(0,(front-position.getZ(i)-lit)/(dark-lit)))
+    for(let k=0;k<3;k++)color[3*i+k]=(tint?.getComponent(i,k)??1)*(1-(1-floor)*t*t*(3-2*t))
+  }
+  mesh.geometry.setAttribute('color',new T.BufferAttribute(color,3))
+  for(const mat of [mesh.material].flat())mat.vertexColors=true
+}
+
 // Skin pressed under solid cloth pokes through it once a joint bends. Remove
 // it, keeping a margin inside every neckline, sleeve and hem.
 export function hideCovered(mesh,garments,{reach=.03,margin=.022}={}){
