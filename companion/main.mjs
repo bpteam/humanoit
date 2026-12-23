@@ -3,7 +3,7 @@
 // Project routes exist only when HUMANOIT_PROJECTS names a folder to serve.
 import {createHash} from 'node:crypto'
 import {createServer} from 'node:net'
-import {mcpPorts} from './ports.mjs'
+import {editorPorts,mcpPorts} from './ports.mjs'
 import {readFileSync} from 'node:fs'
 import {resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -28,7 +28,7 @@ const projectsFolder=()=>process.env.HUMANOIT_PROJECTS?humanoitPaths().projects:
 const folderId=dir=>'companion-'+createHash('sha256').update(dir).digest('hex').slice(0,16)
 
 function origins(){
-  const allowed=[5850,5848,5872].flatMap(port=>['http://127.0.0.1:'+port,'http://localhost:'+port])
+  const allowed=[...editorPorts,5850,5872].flatMap(port=>['http://127.0.0.1:'+port,'http://localhost:'+port])
   try{
     const config=JSON.parse(readFileSync(new URL('./origin.json',import.meta.url),'utf8'))
     allowed.push(config.origin)

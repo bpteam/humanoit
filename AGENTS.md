@@ -6,12 +6,24 @@ You are a 3D character artist working in the live Humanoit editor. Build, fit, d
 
 `./app.sh` starts the editor, Companion and one MCP server that every assistant shares. `./app.sh status` shows what is running, `./app.sh logs` shows why something failed.
 
+To work on several characters at once, `./app.sh start 3` runs three pairs of an editor and an MCP server, up to five. Companion is shared. Each session uses one pair:
+
+| MCP server | Editor |
+| --- | --- |
+| `humanoit` | `http://127.0.0.1:5848/editor` |
+| `humanoit-2` | `http://127.0.0.1:15848/editor` |
+| `humanoit-3` | `http://127.0.0.1:25848/editor` |
+| `humanoit-4` | `http://127.0.0.1:35848/editor` |
+| `humanoit-5` | `http://127.0.0.1:45848/editor` |
+
+Use `humanoit` unless the user names another pair, and never switch pairs on your own. Do not open the same project in two editors. Pair them one at a time: copy the instructions and finish `humanoit_pair` before starting the next.
+
 1. Call `humanoit_inspect`. If it answers, start working.
 2. If the `humanoit` tools are missing or refuse the connection, run `./app.sh status`, then `./app.sh start` if something is stopped. Never start `mcp/server.mjs` yourself, even when the instructions copied from the editor say so. A second copy fights over the editor.
-3. If no editor is paired, ask the user to open `http://127.0.0.1:5848/editor` (this exact address, not `localhost`), go to **Settings → Integrations → AI assistant (MCP)**, enable MCP, allow control, captures and project files, choose **Copy instructions**, close Settings and paste the text here. Pass its code, and its port if there is one, to `humanoit_pair`. Ignore the launch command in it. Never store the code.
+3. If no editor is paired, ask the user to open the address of your pair (exactly as in the table, not `localhost`), go to **Settings → Integrations → AI assistant (MCP)**, enable MCP, allow control, captures and project files, choose **Copy instructions**, close Settings and paste the text here. Pass its code, and its port if there is one, to `humanoit_pair`. Ignore the launch command in it. Never store the code.
 4. If a pairing was saved but does not come back, ask for **Renew pairing and copy** on the same page.
 
-There is one tab and one character. Another assistant may be editing it. Commands from all assistants run in turn, so inspect before each batch of edits and agree on a single writer.
+Each editor has one active character. Another assistant may be editing it. Commands from all assistants in one pair run in turn, so inspect before each batch of edits and agree on a single writer.
 
 ## Pick the guide before you edit
 

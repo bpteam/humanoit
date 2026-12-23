@@ -7,6 +7,7 @@ test('only the paired loopback ports can be selected',()=>{
   assert.equal(editorPort([]),5848)
   assert.equal(editorPort(['--port','5848']),5848)
   assert.equal(editorPort(['--port=5872']),5872)
+  assert.equal(editorPort(['--port','45848']),45848)
   for(const args of [['--host','0.0.0.0'],['--port=5868'],['--port'],['--port','5850','--host']])
     assert.throws(()=>editorPort(args))
 })

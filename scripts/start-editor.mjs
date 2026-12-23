@@ -8,6 +8,7 @@ import {build,loadEnv} from 'vite'
 import {localModelOnly} from './character-runtime/isolated.mjs'
 import {localObjects} from '../services/library-preview.mjs'
 import {webServer} from '../deploy/web.mjs'
+import {editorPorts} from '../companion/ports.mjs'
 
 const root=fileURLToPath(new URL('../',import.meta.url))
 const host='127.0.0.1'
@@ -16,8 +17,9 @@ export function editorPort(args){
   if(!args.length)return 5848
   const value=args.length===2&&args[0]==='--port'?args[1]:
     args.length===1?args[0].match(/^--port=(\d+)$/)?.[1]:null
-  if(!['5850','5848','5872'].includes(value))
-    throw Error('Run npm run dev or npm run dev -- --port 5850, 5848 or 5872.')
+  const ports=[...editorPorts,5850,5872]
+  if(!ports.map(String).includes(value))
+    throw Error('Run npm run dev or npm run dev -- --port with one of '+ports.join(', ')+'.')
   return Number(value)
 }
 

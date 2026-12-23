@@ -1,4 +1,20 @@
-# ./app.sh starts this server. Every assistant shares it.
+# ./app.sh starts this server. ./app.sh start N also starts humanoit-2 to humanoit-N.
 [mcp_servers.humanoit]
 url = "http://127.0.0.1:5869/mcp"
+tool_timeout_sec = 960
+
+[mcp_servers.humanoit-2]
+url = "http://127.0.0.1:15869/mcp"
+tool_timeout_sec = 960
+
+[mcp_servers.humanoit-3]
+url = "http://127.0.0.1:25869/mcp"
+tool_timeout_sec = 960
+
+[mcp_servers.humanoit-4]
+url = "http://127.0.0.1:35869/mcp"
+tool_timeout_sec = 960
+
+[mcp_servers.humanoit-5]
+url = "http://127.0.0.1:45869/mcp"
 tool_timeout_sec = 960

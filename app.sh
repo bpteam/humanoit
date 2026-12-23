@@ -1,14 +1,26 @@
 #!/usr/bin/env bash
-# Runs everything Humanoit needs on this computer: the editor, Companion and
-# one MCP server shared by every assistant.
+# Runs everything Humanoit needs on this computer: Companion and up to five
+# pairs of an editor and an MCP server. Pair N adds (N-1)*10000 to the ports.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
 run=output/run
-url=http://127.0.0.1:5848/editor
+max=5
 services=(editor companion mcp)
 declare -A port=([editor]=5848 [companion]=5868 [mcp]=5869)
 declare -A script=([editor]=scripts/start-editor.mjs [companion]=companion/main.mjs [mcp]=mcp/shared.mjs)
+declare -A args=()
+for ((n = 2; n <= max; n++)); do
+  shift_by=$(((n - 1) * 10000))
+  services+=("editor-$n" "mcp-$n")
+  port[editor-$n]=$((5848 + shift_by))
+  port[mcp-$n]=$((5869 + shift_by))
+  script[editor-$n]=scripts/start-editor.mjs
+  script[mcp-$n]=mcp/shared.mjs
+  # The first editor builds the site. The others serve the same files.
+  args[editor-$n]="--preview --port ${port[editor-$n]}"
+  args[mcp-$n]="http://127.0.0.1:${port[editor-$n]} ${port[mcp-$n]}"
+done
 
 # Companion serves this folder, so the browser never asks to pick one.
 export HUMANOIT_PROJECTS=${HUMANOIT_PROJECTS:-$HOME/Humanoit/Projects}
@@ -21,6 +33,15 @@ pid_of() {
   pid=$(cat "$run/$1.pid" 2>/dev/null) || return 1
   [[ $(tr '\0' ' ' 2>/dev/null <"/proc/$pid/cmdline") == "node ${script[$1]} "* ]] || return 1
   echo "$pid"
+}
+
+# The highest pair started and not stopped, so restart brings back the same set.
+started() {
+  local n
+  for ((n = max; n > 1; n--)); do
+    if [[ -e $run/editor-$n.pid || -e $run/mcp-$n.pid ]]; then break; fi
+  done
+  echo "$n"
 }
 
 prepare() {
@@ -45,8 +66,9 @@ prepare() {
 
 start() {
   prepare
-  local name pid
-  for name in "${services[@]}"; do
+  local name pid n
+  # Companion and pair 1, then two services for each further pair.
+  for name in "${services[@]:0:$((1 + 2 * $1))}"; do
     if pid_of "$name" >/dev/null; then
       echo "$name: already running"
       continue
@@ -55,7 +77,8 @@ start() {
       echo "$name: port ${port[$name]} belongs to another process. See: ss -ltnp 'sport = :${port[$name]}'" >&2
       exit 1
     fi
-    setsid node "${script[$name]}" >"$run/$name.log" 2>&1 </dev/null &
+    # shellcheck disable=SC2086
+    setsid node "${script[$name]}" ${args[$name]:-} >"$run/$name.log" 2>&1 </dev/null &
     pid=$!
     echo "$pid" >"$run/$name.pid"
     echo "$name: starting"
@@ -72,12 +95,15 @@ start() {
     fi
   done
   status
-  echo "Open $url"
+  for ((n = 1; n <= $(started); n++)); do
+    echo "Pair $n: http://127.0.0.1:$((5848 + (n - 1) * 10000))/editor"
+  done
 }
 
 stop() {
-  local name pid
-  for name in mcp companion editor; do
+  local name pid i n
+  for ((n = ${#services[@]} - 1; n >= 0; n--)); do
+    name=${services[n]}
     if pid=$(pid_of "$name"); then
       kill "$pid"
       for ((i = 0; i < 40; i++)); do kill -0 "$pid" 2>/dev/null || break; sleep 0.25; done
@@ -93,7 +119,7 @@ stop() {
 
 status() {
   local name pid failed=0
-  for name in "${services[@]}"; do
+  for name in "${services[@]:0:$((1 + 2 * $(started)))}"; do
     if pid=$(pid_of "$name") && listening "$name"; then
       echo "$name: running, port ${port[$name]}, PID $pid"
     else
@@ -104,11 +130,17 @@ status() {
   return "$failed"
 }
 
+pairs=${2:-$(started)}
+if [[ ! $pairs =~ ^[1-$max]$ ]]; then
+  echo "The number of pairs must be from 1 to $max." >&2
+  exit 2
+fi
+
 case ${1:-start} in
-  start) start ;;
+  start) start "$pairs" ;;
   stop) stop ;;
-  restart) stop; start ;;
+  restart) stop; start "$pairs" ;;
   status) status ;;
   logs) tail -n 50 -F "$run"/*.log ;;
-  *) echo "Usage: ./app.sh [start|stop|restart|status|logs]" >&2; exit 2 ;;
+  *) echo "Usage: ./app.sh [start [pairs]|stop|restart [pairs]|status|logs]" >&2; exit 2 ;;
 esac

@@ -1,4 +1,4 @@
-// One MCP server for every assistant on this computer. The stdio server owns
+// One MCP server for every assistant working in the same editor. The stdio server owns
 // the single editor pairing, so each assistant starting its own copy fights
 // over the bridge port. This process runs one copy and shares it over HTTP.
 import {randomUUID} from 'node:crypto'
@@ -91,12 +91,12 @@ export async function sharedServer(upstream,{port=5869}={}){
 }
 
 if(process.argv[1]===fileURLToPath(import.meta.url)){
-  const origin=process.argv[2]??'http://127.0.0.1:5848'
+  const [origin='http://127.0.0.1:5848',port='5869']=process.argv.slice(2)
   const {client,close}=await sharedServer(new StdioClientTransport(
-    {command:process.execPath,args:[stdio,origin,profile],env:process.env,stderr:'inherit'}))
+    {command:process.execPath,args:[stdio,origin,profile],env:process.env,stderr:'inherit'}),{port:Number(port)})
   client.onclose=()=>process.exit(1)
   const stop=()=>{client.onclose=undefined;close().finally(()=>process.exit())}
   process.once('SIGINT',stop)
   process.once('SIGTERM',stop)
-  console.log('Shared Humanoit MCP at http://127.0.0.1:5869/mcp')
+  console.log('Shared Humanoit MCP at http://127.0.0.1:'+port+'/mcp')
 }

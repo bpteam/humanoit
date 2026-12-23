@@ -3,6 +3,22 @@
     "humanoit": {
       "type": "http",
       "url": "http://127.0.0.1:5869/mcp"
+    },
+    "humanoit-2": {
+      "type": "http",
+      "url": "http://127.0.0.1:15869/mcp"
+    },
+    "humanoit-3": {
+      "type": "http",
+      "url": "http://127.0.0.1:25869/mcp"
+    },
+    "humanoit-4": {
+      "type": "http",
+      "url": "http://127.0.0.1:35869/mcp"
+    },
+    "humanoit-5": {
+      "type": "http",
+      "url": "http://127.0.0.1:45869/mcp"
     }
   }
 }
