@@ -111,7 +111,7 @@ function projectRevisions(dir){
 }
 
 async function save(dir,file,expected,bytes,revisions){
-  const exporting=file.endsWith('.glb')
+  const exporting=/\.(glb|vrm)$/.test(file)
   if(exporting){
     if(expected)throw problem(409,'GLB exports require a new filename.')
     validateGlb(file,bytes)
@@ -182,7 +182,7 @@ export function projectMiddleware(dir=humanoitPaths().projects){
       }
       if(url.pathname!=='/')throw problem(404,'Unknown project request.')
       const listing=req.method==='GET'&&file===null&&!preview
-      const exporting=req.method==='POST'&&file?.endsWith('.glb')&&validAsset(file)
+      const exporting=req.method==='POST'&&/\.(glb|vrm)$/.test(file)&&validAsset(file)
       const mesh=req.method==='GET'&&!preview&&url.searchParams.get('mesh')==='1'
       if(mesh&&!validAsset(file))throw problem(400,'Choose an OBJ or GLB filename.')
       if(!mesh&&!listing&&!exporting&&!valid(file))throw problem(400,'Choose a valid project filename.')

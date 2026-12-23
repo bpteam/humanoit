@@ -240,6 +240,9 @@ export function bindDialogs(ctx){
     save('Rigged model','GLB with current pose and visible wardrobe','PersonStanding',send('glb'))
     if(ctx.s.engine==='epic'){
       save('Game-ready GLB','Neutral A-pose · 52 bones · 51 facial shapes','Waypoints',send('game'))
+      const vrm=target=>()=>ctx.task('Preparing export…',async()=>(await import('../vrm/export.js')).exportVrm(ctx,target))
+      save('VRM for desktop','VRM 1.0 in T-pose · expressions · hair, cloth and breast physics','PersonStanding',vrm('desktop'))
+      save('VRM for phones','The same character with fewer triangles and 1024 px textures','PersonStanding',vrm('mobile'))
       if(isRigged(ctx.s))save('Animation rig','Neutral GLB with the clips selected in Pose → Rigging','Bone',send('animation'))
       else save('Build animation rig','Join the body and face in Pose → Rigging','Bone',()=>ctx.switchTab('Pose',true,'Rigging'))
     }

@@ -292,6 +292,7 @@ export async function glb(stage,title,resolution,rig,{state=rig?.state,onGarment
         const {reduceGameRig}=await import('../rig/game.js')
         reduceGameRig(out,assembly,typeof rig.game==='object'?rig.game:undefined)
       }
+      await rig.prepare?.(out,assembly)
       if(rig.lod){
         const {optimizeGameScene}=await import('../rig/optimize.js')
         await optimizeGameScene(out,typeof rig.lod==='object'?rig.lod:{ratio:rig.lod})
@@ -324,6 +325,7 @@ export async function glb(stage,title,resolution,rig,{state=rig?.state,onGarment
         writeFiberMorphs(writer,mesh,definition)
       }
     }))
+    if(rig?.plugin)exporter.register(rig.plugin)
     const bytes=new Uint8Array(await exporter.parseAsync(out,{binary:true,onlyVisible:true,trs:true,animations}))
     const orderTextures=stage.look?.faceFidelity===true
     if(!rig&&!orderTextures)return bytes

@@ -13,7 +13,7 @@ const point=(array,i)=>new Vector3().fromArray(array,i)
 // Deterministic weighted k-means on the path, rather than just proximity
 // on the scalp. The hair behind a shoulder should not share the same
 // swing as a lock with a nearby root falling onto the chest.
-function chains(centers,groups,limit){
+export function chains(centers,groups,limit){
   const rows=groups.map((_,i)=>{
     const row=[]
     for(const j of [4,11,17,23]){

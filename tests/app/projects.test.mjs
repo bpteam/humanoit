@@ -141,6 +141,8 @@ test('GLB exports create a new file without overwriting or entering the project 
   assert.equal((await save(file,bytes,first.version)).status,409)
   assert.equal((await save(file,bytes)).status,409)
   assert.deepEqual(await readFile(join(dir,file)),bytes)
+  assert.equal((await (await save('Character.vrm',bytes)).json()).file,'Character.vrm')
+  assert.equal((await save('Character.vrm',bytes)).status,409)
   assert.deepEqual(await (await get()).json(),{projects:[]})
 })
 

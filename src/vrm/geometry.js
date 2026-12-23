@@ -1,0 +1,100 @@
+import * as T from 'three'
+import {MeshBVH} from 'three-mesh-bvh'
+import {MeshoptSimplifier} from 'meshoptimizer/meshopt_simplifier.module.js'
+
+// Copy the vertices used by an index list, with their skin and expressions.
+export function subset(geometry,ids,{morphs=true,groups=[]}={}){
+  const map=new Int32Array(geometry.attributes.position.count).fill(-1),used=[]
+  const index=Uint32Array.from(ids,id=>map[id]<0?(map[id]=used.push(id)-1):map[id])
+  const pick=({array,itemSize,normalized,name})=>{
+    const data=new array.constructor(used.length*itemSize)
+    used.forEach((id,i)=>{for(let k=0;k<itemSize;k++)data[i*itemSize+k]=array[id*itemSize+k]})
+    return Object.assign(new T.BufferAttribute(data,itemSize,normalized),{name})
+  }
+  const g=new T.BufferGeometry()
+  for(const [key,a] of Object.entries(geometry.attributes))g.setAttribute(key,pick(a))
+  if(morphs){
+    for(const [key,list] of Object.entries(geometry.morphAttributes))g.morphAttributes[key]=list.map(pick)
+    g.morphTargetsRelative=geometry.morphTargetsRelative
+  }
+  g.setIndex(new T.BufferAttribute(used.length>65535?index:Uint16Array.from(index),1))
+  for(const {start,count,materialIndex} of groups)g.addGroup(start,count,materialIndex)
+  return g
+}
+
+// Each material keeps its own border, so seams between them stay closed.
+export async function simplified(geometry,ratio,error=.01){
+  await MeshoptSimplifier.ready
+  const source=Uint32Array.from(geometry.index.array),position=Float32Array.from(geometry.attributes.position.array)
+  const ids=[],groups=[]
+  for(const {start,count,materialIndex} of geometry.groups.length?geometry.groups:[{start:0,count:source.length}]){
+    const part=source.slice(start,start+count),target=Math.max(3,Math.floor(count*ratio/3)*3)
+    const [result]=MeshoptSimplifier.simplify(part,position,3,target,error,['LockBorder'])
+    const from=ids.length
+    for(const id of result.length?result:part)ids.push(id)
+    if(geometry.groups.length)groups.push({start:from,count:ids.length-from,materialIndex})
+  }
+  return subset(geometry,ids,{groups})
+}
+
+// Only the face moves with expressions. Splitting it off keeps 51 targets out
+// of the body, where they would cost memory on every vertex.
+export function splitFace(mesh){
+  const {geometry}=mesh,targets=geometry.morphAttributes.position
+  if(!targets?.length)return null
+  const moves=new Uint8Array(geometry.attributes.position.count)
+  for(const {array} of targets)for(let i=0;i<array.length;i++)if(array[i])moves[Math.floor(i/3)]=1
+  const face=[],rest=[],index=geometry.index.array
+  for(let i=0;i<index.length;i+=3){
+    const tri=[index[i],index[i+1],index[i+2]]
+    ;(tri.some(id=>moves[id])?face:rest).push(...tri)
+  }
+  if(!face.length||!rest.length)return null
+  const part=(name,ids,morphs)=>{
+    const piece=new T.SkinnedMesh(subset(geometry,ids,{morphs}),mesh.material)
+    piece.name=name
+    piece.bind(mesh.skeleton,new T.Matrix4())
+    mesh.parent.add(piece)
+    return piece
+  }
+  const pieces={face:part('Face',face,true),body:part('Body',rest,false)}
+  mesh.removeFromParent()
+  return pieces
+}
+
+const opaque=mat=>!mat.transparent&&!mat.alphaTest&&!(mat.transmission>0)&&(mat.opacity??1)===1
+// Skin pressed under solid cloth pokes through it once a joint bends. Remove
+// it, keeping a margin inside every neckline, sleeve and hem.
+export function hideCovered(mesh,garments,{reach=.03,margin=.022}={}){
+  const {geometry}=mesh,{position,normal}=geometry.attributes,count=position.count
+  const covers=garments.filter(g=>[g.material].flat().every(opaque)).map(g=>new MeshBVH(g.geometry,{indirect:true}))
+  if(!covers.length)return 0
+  const ray=new T.Ray(),p=new T.Vector3(),open=[]
+  const covered=new Uint8Array(count)
+  for(let i=0;i<count;i++){
+    ray.direction.fromBufferAttribute(normal,i).normalize()
+    // Fitted cloth can already sit slightly inside the skin.
+    ray.origin.fromBufferAttribute(position,i).addScaledVector(ray.direction,-.004)
+    if(covers.some(bvh=>bvh.raycastFirst(ray,T.DoubleSide,0,reach+.004)))covered[i]=1
+    else open.push(p.fromBufferAttribute(position,i).clone())
+  }
+  // Hash the exposed points by cell to find skin near an opening.
+  const cells=new Map(),key=(x,y,z)=>x+','+y+','+z,cell=v=>Math.floor(v/margin)
+  for(const v of open){
+    const k=key(cell(v.x),cell(v.y),cell(v.z))
+    if(!cells.has(k))cells.set(k,[])
+    cells.get(k).push(v)
+  }
+  function nearOpening(v){
+    const x=cell(v.x),y=cell(v.y),z=cell(v.z)
+    for(let i=-1;i<2;i++)for(let j=-1;j<2;j++)for(let k=-1;k<2;k++)
+      if(cells.get(key(x+i,y+j,z+k))?.some(q=>q.distanceToSquared(v)<margin*margin))return true
+    return false
+  }
+  for(let i=0;i<count;i++)if(covered[i]&&nearOpening(p.fromBufferAttribute(position,i)))covered[i]=0
+  const index=geometry.index.array,ids=[]
+  for(let i=0;i<index.length;i+=3)if(!(covered[index[i]]&&covered[index[i+1]]&&covered[index[i+2]]))ids.push(index[i],index[i+1],index[i+2])
+  const removed=(index.length-ids.length)/3
+  if(removed&&ids.length)mesh.geometry=subset(geometry,ids)
+  return removed
+}

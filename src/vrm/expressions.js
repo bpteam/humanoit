@@ -1,0 +1,40 @@
+import {expressionNames} from '../character/expressions.js'
+
+const both=(name,w)=>({[name+'Left']:w,[name+'Right']:w})
+export const presets={
+  happy:{...both('mouthSmile',.8),...both('cheekSquint',.55),...both('eyeSquint',.3)},
+  angry:{...both('browDown',1),...both('eyeSquint',.35),...both('noseSneer',.4),...both('mouthFrown',.35),...both('mouthPress',.3)},
+  sad:{browInnerUp:1,...both('mouthFrown',.7),mouthShrugLower:.35},
+  relaxed:{...both('mouthSmile',.35),...both('eyeSquint',.4)},
+  surprised:{browInnerUp:.8,...both('browOuterUp',.9),...both('eyeWide',.8),jawOpen:.35},
+  aa:{jawOpen:.6,...both('mouthLowerDown',.2),...both('mouthUpperUp',.1)},
+  ih:{jawOpen:.2,...both('mouthStretch',.35),...both('mouthLowerDown',.35),...both('mouthUpperUp',.2),...both('mouthSmile',.15)},
+  ou:{jawOpen:.06,mouthFunnel:.12,mouthPucker:.95},
+  ee:{jawOpen:.25,...both('mouthStretch',.3),...both('mouthSmile',.35),...both('mouthLowerDown',.3),...both('mouthUpperUp',.25)},
+  oh:{jawOpen:.4,mouthFunnel:.7,mouthPucker:.2},
+  blink:both('eyeBlink',1),
+  blinkLeft:{eyeBlinkLeft:1},
+  blinkRight:{eyeBlinkRight:1},
+  lookUp:both('eyeLookUp',1),
+  lookDown:both('eyeLookDown',1),
+  lookLeft:{eyeLookOutLeft:1,eyeLookInRight:1},
+  lookRight:{eyeLookInLeft:1,eyeLookOutRight:1}
+}
+
+// Shapes keep their target order in every mesh, but read the written names so
+// a mesh with fewer targets never receives a wrong index.
+export function expressionTable(json){
+  const targets=new Map()
+  json.nodes.forEach((node,i)=>{
+    const names=node.mesh==null?null:json.meshes[node.mesh].extras?.targetNames
+    names?.forEach((name,index)=>{
+      if(!targets.has(name))targets.set(name,[])
+      targets.get(name).push({node:i,index})
+    })
+  })
+  const expression=recipe=>({isBinary:false,overrideBlink:'none',overrideLookAt:'none',overrideMouth:'none',
+    morphTargetBinds:Object.entries(recipe).flatMap(([name,weight])=>(targets.get(name)??[]).map(t=>({...t,weight})))})
+  const table=recipes=>Object.fromEntries(Object.entries(recipes).map(([id,recipe])=>[id,expression(recipe)]))
+  // Face trackers address the 51 captured shapes by their original names.
+  return {preset:table(presets),custom:table(Object.fromEntries(expressionNames.map(name=>[name,{[name]:1}])))}
+}

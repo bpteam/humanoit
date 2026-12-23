@@ -63,29 +63,30 @@ export async function run(ctx,name,args,{signal,progress,guard}){
   }
 }
 
-async function exportGlb(ctx,{preset,name,textureSize=ctx.resolution,boneNames},folderId,signal,progress){
+async function exportGlb(ctx,{preset,name,textureSize=ctx.resolution,boneNames,target},folderId,signal,progress){
   if(preset!=='rigged'&&ctx.s.engine!=='epic')
     throw new CommandError('This character supports the rigged preset only.')
   if(preset==='animation'&&!isRigged(ctx.s))
     throw new CommandError('Build the animation rig in Pose → Rigging first.')
   const {pendingExportTerms}=await import('../app/download.js')
   signal.throwIfAborted()
-  const terms=pendingExportTerms(ctx,preset==='rigged'?'glb':preset)
+  const terms=preset==='vrm'?[]:pendingExportTerms(ctx,preset==='rigged'?'glb':preset)
   if(terms.length){
     // Show the first notice without waiting, so MCP can report the blocker immediately.
     terms[0]()
     throw new CommandError(`Accept the ${terms.map(term=>term.title).join(' and ')} in the editor, then retry.`)
   }
   const result=await ctx.task('Preparing GLB export…',async()=>{
-    const {exportAsset}=await import('../app/export.js')
+    const extension=preset==='vrm'?'.vrm':'.glb'
+    const {exportAsset}=preset==='vrm'?{exportAsset:(await import('../vrm/export.js')).exportVrm}:await import('../app/export.js')
     signal.throwIfAborted()
     const resolution=ctx.resolution
     try{
       ctx.resolution=textureSize
       progress('Preparing GLB…')
-      return await exportAsset(ctx,preset==='rigged'?'glb':preset,async(data,suggested)=>{
-        const file=name?name+'.glb':suggested
-        if(!validAsset(file)||!file.endsWith('.glb'))throw new CommandError('Supply a valid export name.')
+      return await exportAsset(ctx,preset==='vrm'?target:preset==='rigged'?'glb':preset,async(data,suggested)=>{
+        const file=name?name+extension:suggested
+        if(!validAsset(file)||!file.endsWith(extension))throw new CommandError('Supply a valid export name.')
         const bytes=data instanceof Uint8Array?data:new Uint8Array(data)
         signal.throwIfAborted()
         progress('Writing GLB to Projects…')

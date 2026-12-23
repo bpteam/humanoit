@@ -25,6 +25,9 @@ test('project tools only accept workspace filenames and supported GLB options',(
   assert(!accepts('export',{preset:'game',boneNames:'unity'}))
   assert(!accepts('export',{preset:'rigged',boneNames:'mixamo'}))
   for(const preset of ['rigged','animation','game'])assert(accepts('export',{preset,textureSize:512}))
+  for(const target of ['desktop','mobile'])assert(accepts('export',{preset:'vrm',target}))
+  assert(!accepts('export',{preset:'game',target:'mobile'}))
+  assert(!accepts('export',{preset:'vrm',name:'model.vrm'}))
 })
 test('project commands route only through the active editor and suppress unrelated metadata',async t=>{
   const options={signal:new AbortController().signal,progress:()=>{}}
