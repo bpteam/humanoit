@@ -13,8 +13,8 @@ import {strandMesh,shadeScalp} from './strands.js'
 import {hairSprings,breastSprings,clothSprings,bodyColliders,smoothWeights,springExtension} from './springs.js'
 
 export const vrmTargets={
-  desktop:{hair:{chains:24,joints:4,soft:true,strands:true},cloth:{sectors:12}},
-  mobile:{hair:{chains:10,joints:3},cloth:{sectors:8},teeth:.05,ratio:.35,face:.5,textureSize:1024}
+  desktop:{hair:{chains:24,joints:4,soft:true,strands:{}},cloth:{sectors:12}},
+  mobile:{hair:{chains:10,joints:3,strands:{share:.25,limit:.0006,reach:.025}},cloth:{sectors:8},teeth:.05,ratio:.35,face:.5,textureSize:1024}
 }
 
 const human=name=>name[0].toLowerCase()+name.slice(1)
@@ -125,7 +125,7 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
         const matrix=new T.Matrix4().copy(ctx.stage.figure.group.matrixWorld).invert().multiply(studio.root.parent.matrixWorld)
         if(budget.hair.strands){
           await progress('Building hair strands…')
-          strands=strandMesh(studio,state.look)
+          strands=strandMesh(studio,state.look,budget.hair.strands)
           shadeScalp(body,strands.sky,matrix)
         }
         springs.push(...hairSprings(out,bone('Head'),cards,{centers:rig.frames.centers,matrix},clusters.groups,state.look.groom,budget.hair,strands))

@@ -50,8 +50,9 @@ export function simplify(points,limit=tolerance,reach=longest){
 
 // Every hair of the fitted groom as its own opaque ribbon, with the width,
 // taper, pigment and depth shading that the editor's strand shader computes.
-// Viewers sort nothing and need no texture.
-export function strandMesh({view,scalp,locks},look){
+// Viewers sort nothing and need no texture. `share` keeps that part of the
+// hairs and widens them, so a light groom covers the same area.
+export function strandMesh({view,scalp,locks},look,{share=1,limit=tolerance,reach=longest}={}){
   const {out,ids,widths,times,shade,inner}=view.fibers,{groom}=look,count=ids.length
   if(locks.fiberLocks.length!==count)throw Error('The hair changed during export. Try again.')
   // Clear the skin first, like the editor's vertex shader.
@@ -71,12 +72,13 @@ export function strandMesh({view,scalp,locks},look){
   const position=[],normal=[],tangent=[],color=[],index=[],lockIds=[],stations=[]
   const p=new T.Vector3(),q=p.clone(),dir=p.clone(),n=p.clone(),side=p.clone(),flat=p.clone()
   for(let i=0;i<count;i++){
+    if(fract(i*.7548776662)>=share)continue
     const spans=Array.from({length:N-1},(_,j)=>curve(paths,i*stride,j))
     const total=spans.reduce((s,v)=>s+v.length,0)
     if(!(total>1e-5))continue
     const guide=ids[i],seed=shade[i],group=fract(guide*.381966+.43),offset=fract(seed*57.31)-.5
     const taper=total*lerp(.12+.325*Math.sqrt(group)+.07*offset,.055+.34*group*group+.068*offset,full)
-    const base=.5*Math.PI*.0000021*groom.width*guideWidth(groom,guide)*lerp(.74,1.26,fract(17.59*seed))*(widths&&inner?.[i]?1.52:1)
+    const base=.5*Math.PI*.0000021*groom.width*guideWidth(groom,guide)*lerp(.74,1.26,fract(17.59*seed))*(widths&&inner?.[i]?1.52:1)*share**-.7
     // A ribbon has no thickness. Random rolls and pi/2 of the width give the
     // groom the same cover as round hairs from every side.
     const roll=Math.PI*fract(i*.618034)
@@ -115,7 +117,7 @@ export function strandMesh({view,scalp,locks},look){
       for(let a=0;a<steps+(j===N-2);a++)samples.push({j,t:a/steps,s:arc+a/steps*length})
     }
     for(const {j,t} of samples)points.push(...spans[j].point(t,p).toArray())
-    for(const k of simplify(points))row(samples[k])
+    for(const k of simplify(points,limit,reach))row(samples[k])
   }
   const geometry=new T.BufferGeometry(),set=(name,data,size,normalized)=>geometry.setAttribute(name,new T.BufferAttribute(data,size,normalized))
   set('position',Float32Array.from(position),3);set('normal',Float32Array.from(normal),3)

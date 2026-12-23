@@ -194,6 +194,9 @@ test('every hair becomes a ribbon that tapers and faces both ways',()=>{
   const wide=i=>new T.Vector3().fromBufferAttribute(position,i).distanceTo(new T.Vector3().fromBufferAttribute(position,i+1))
   near(wide(0),Math.PI*.00021*T.MathUtils.lerp(.74,1.26,.59),1e-5)
   assert(wide(position.count-2)<.1*wide(0))
+  const light=strandMesh(studio,look,{share:.5}).mesh.geometry.attributes.position
+  assert(light.count>0&&light.count<position.count,'a lighter groom has fewer hairs')
+  assert(new T.Vector3().fromBufferAttribute(light,0).distanceTo(new T.Vector3().fromBufferAttribute(light,1))>wide(0))
   // Four triangles for each piece between two rows of the three ribbons.
   assert.equal(mesh.geometry.index.count,12*(position.count/2-count))
   const skin=new T.Mesh(new T.PlaneGeometry(.01,.01).translate(0,3,0),new T.MeshStandardMaterial())

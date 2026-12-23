@@ -8,7 +8,7 @@
 | Expressions | All VRM presets, plus all 52 ARKit shapes as custom expressions under their ARKit names. `mouthClose` works on top of `jawOpen`, as in ARKit |
 | Gaze | Expression based. The rig has no eye bones |
 | Shoulders | Ten extra expressions, `leftArmDown` to `rightArmAcross`, hold the shoulder, chest and clothing shape of the editor for five directions of each arm. See [Shoulder shapes](#shoulder-shapes) |
-| Hair | Desktop: every hair of the groom as its own ribbon, over textured cards if the hairstyle uses **Hybrid**. Phones: textured cards only. Both swing on spring chains from the hairstyle's own locks |
+| Hair | Desktop: every hair of the groom as its own ribbon, over textured cards if the hairstyle uses **Hybrid**. Phones: a quarter of the hairs, wider, over the cards of a **Hybrid** hairstyle. Both swing on spring chains from the hairstyle's own locks |
 | Breasts | One spring on each side, tuned by the Dynamics settings |
 | Clothing | Springs on skirts, dresses and other hanging parts. Fitted clothes follow the body |
 | Necklaces | The front of a thin metal chain swings with its pendant. A collider under the skin keeps it off the chest |
