@@ -5,7 +5,8 @@ import {MeshBVH} from 'three-mesh-bvh'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {expressionNames} from '../../src/character/expressions.js'
 import {arkitNames,mouthCloseShape,presets,expressionTable} from '../../src/vrm/expressions.js'
-import {fitTPose} from '../../src/vrm/pose.js'
+import {fitDirections,fitTPose} from '../../src/vrm/pose.js'
+import {finishCorrectives,unskinned} from '../../src/vrm/correctives.js'
 import {hideCovered,splitFace} from '../../src/vrm/geometry.js'
 import {necklace,smoothWeights,springExtension} from '../../src/vrm/springs.js'
 import {simplify,strandMesh,shadeScalp} from '../../src/vrm/strands.js'
@@ -200,4 +201,46 @@ test('every hair becomes a ribbon that tapers and faces both ways',()=>{
   assert([...skin.geometry.attributes.color.array].every(v=>v===255))
   studio.locks.fiberLocks=new Uint16Array(2)
   assert.throws(()=>strandMesh(studio,look),/changed/)
+})
+
+test('a pose corrective restores the posed surface under four-weight skinning',()=>{
+  const g=new T.BufferGeometry()
+  g.setAttribute('position',new T.Float32BufferAttribute([.1,1,.2, .3,1.1,0],3))
+  g.setAttribute('skinIndex',new T.Uint16BufferAttribute([0,1,0,0, 1,0,0,0],4))
+  g.setAttribute('skinWeight',new T.Float32BufferAttribute([.5,.5,0,0, 1,0,0,0],4))
+  const moves=[new T.Matrix4(),new T.Matrix4().makeRotationZ(-.8).setPosition(.02,.1,0)]
+  const skin=(p,i)=>{
+    const m=new T.Matrix4();m.elements.fill(0)
+    for(let j=0;j<4;j++)for(let k=0;k<16;k++)m.elements[k]+=g.attributes.skinWeight.array[4*i+j]*moves[g.attributes.skinIndex.array[4*i+j]].elements[k]
+    return p.applyMatrix4(m)
+  }
+  const rigid=skin(new T.Vector3(.3,1.1,0),1)
+  const posed=new Float32Array([.12,.97,.23, ...rigid.toArray()])
+  const delta=unskinned(g,posed,moves)
+  const back=skin(new T.Vector3(.1,1,.2).add(new T.Vector3().fromArray(delta)),0)
+  assert.ok(back.distanceTo(new T.Vector3(.12,.97,.23))<1e-6)
+  assert.deepEqual([...delta.slice(3)],[0,0,0],'a vertex the skin already places stays untouched')
+})
+
+test('pose shapes join the facial ones as named targets and become expressions',()=>{
+  const mesh=new T.Mesh(new T.BoxGeometry()),n=mesh.geometry.attributes.position.count
+  const add=(name,value)=>mesh.geometry.setAttribute(name,new T.BufferAttribute(new Float32Array(3*n).fill(value),3))
+  mesh.geometry.morphAttributes.position=[Object.assign(new T.BufferAttribute(new Float32Array(3*n),3),{name:'jawOpen'})]
+  mesh.geometry.morphAttributes.normal=[Object.assign(new T.BufferAttribute(new Float32Array(3*n),3),{name:'jawOpen'})]
+  add('_pose_leftArmDown',.01);add('_pose_leftArmSide',0)
+  finishCorrectives([mesh])
+  assert.deepEqual(Object.keys(mesh.morphTargetDictionary),['jawOpen','leftArmDown'])
+  assert.equal(mesh.geometry.morphAttributes.normal.length,2)
+  assert.ok(!Object.keys(mesh.geometry.attributes).some(k=>k.startsWith('_pose_')))
+  const json={nodes:[{mesh:0}],meshes:[{extras:{targetNames:['jawOpen','leftArmDown']},primitives:[{}]}]}
+  assert.deepEqual(expressionTable(json,['leftArmDown']).custom.leftArmDown.morphTargetBinds,[{node:0,index:1,weight:1}])
+})
+
+test('the direction solver aims one arm and reports what is left',()=>{
+  const evaluate=angles=>{
+    const q=new T.Quaternion().setFromEuler(new T.Euler(...(angles.arm??[0,0,0]).map(v=>v*Math.PI/180)))
+    return name=>name==='arm'?[0,0,0]:new T.Vector3(.6,-.8,0).applyQuaternion(q).toArray()
+  }
+  const dir=new T.Vector3(.2,-.6,.75).normalize().toArray()
+  assert.ok(fitDirections(evaluate,[[{joint:'arm',to:'elbow',dir}]],{passes:6}).degrees<1)
 })

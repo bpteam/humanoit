@@ -7,6 +7,7 @@
 | Pose | Strict T-pose with soles on the floor, 52 humanoid bones |
 | Expressions | All VRM presets, plus all 52 ARKit shapes as custom expressions under their ARKit names. `mouthClose` works on top of `jawOpen`, as in ARKit |
 | Gaze | Expression based. The rig has no eye bones |
+| Shoulders | Ten extra expressions, `leftArmDown` to `rightArmAcross`, hold the shoulder, chest and clothing shape of the editor for five directions of each arm. See [Shoulder shapes](#shoulder-shapes) |
 | Hair | Desktop: every hair of the groom as its own ribbon, over textured cards if the hairstyle uses **Hybrid**. Phones: textured cards only. Both swing on spring chains from the hairstyle's own locks |
 | Breasts | One spring on each side, tuned by the Dynamics settings |
 | Clothing | Springs on skirts, dresses and other hanging parts. Fitted clothes follow the body |
@@ -19,3 +20,18 @@ Skin hidden under opaque clothing is removed, so it cannot show through when a j
 Update the model every frame with `vrm.update(delta)`. Springs, expressions and the skirt constraints all run there.
 
 The code is in `src/vrm/`. Hooks in shared files are kept to a few lines so upstream updates merge cleanly.
+
+## Shoulder shapes
+
+The editor reshapes shoulders, chest and fitted clothes for every arm pose. The humanoid skeleton has no joints for that, so with bones alone a lowered or raised arm thins the shoulder and lets skin through a neckline. The file stores the difference as expressions, and the glTF extension `HUMANOIT_pose_correctives` says when each one applies:
+
+```json
+{"specVersion": "1.0", "drivers": [
+  {"bone": "leftUpperArm", "rest": [0.61, -0.79, 0.03],
+   "poses": [{"expression": "leftArmDown", "direction": [0.15, -0.99, 0.03]}]}
+]}
+```
+
+Directions run from the shoulder to the elbow, relative to the upper chest: X to the character's left, Y up, Z forward. At `rest`, the pose the skin was made in, every weight is 0. At a listed direction its expression has weight 1 and the others 0. Blend between them by the angle to the current direction, each frame before `vrm.update`. A viewer that ignores the extension shows the same character without the shapes.
+
+The export also turns the shoulder joints up to reach the T-pose. Turn them back to the slope stored in the skin's inverse bind matrices before lowering the arms.

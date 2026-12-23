@@ -43,7 +43,7 @@ export const presets={
 
 // Shapes keep their target order in every mesh, but read the written names so
 // a mesh with fewer targets never receives a wrong index.
-export function expressionTable(json){
+export function expressionTable(json,extra=[]){
   const targets=new Map()
   json.nodes.forEach((node,i)=>{
     const names=node.mesh==null?null:json.meshes[node.mesh].extras?.targetNames
@@ -56,5 +56,5 @@ export function expressionTable(json){
     morphTargetBinds:Object.entries(recipe).flatMap(([name,weight])=>(targets.get(name)??[]).map(t=>({...t,weight})))})
   const table=recipes=>Object.fromEntries(Object.entries(recipes).map(([id,recipe])=>[id,expression(recipe)]))
   // Face trackers address the 52 ARKit shapes by their original names.
-  return {preset:table(presets),custom:table(Object.fromEntries(arkitNames.map(name=>[name,{[name]:1}])))}
+  return {preset:table(presets),custom:table(Object.fromEntries([...arkitNames,...extra].map(name=>[name,{[name]:1}])))}
 }

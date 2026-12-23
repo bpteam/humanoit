@@ -56,10 +56,11 @@ function step(jacobian,r){
 }
 
 // evaluate(angles) returns a function reading a joint position by name.
-export function fitTPose(evaluate,{passes=2}={}){
+export const fitTPose=(evaluate,options)=>fitDirections(evaluate,levels(),options)
+export function fitDirections(evaluate,rows,{passes=2}={}){
   const angles={}
   const probe=.5
-  for(let pass=0;pass<passes;pass++)for(const level of levels()){
+  for(let pass=0;pass<passes;pass++)for(const level of rows){
     for(const {joint} of level)angles[joint]??=[0,0,0]
     const base=evaluate(angles),start=level.map(t=>residual(base,t))
     const jacobians=level.map(()=>[])
@@ -74,6 +75,6 @@ export function fitTPose(evaluate,{passes=2}={}){
     }))
   }
   const end=evaluate(angles)
-  const error=Math.max(...levels().flat().map(t=>Math.hypot(...residual(end,t))))
+  const error=Math.max(...rows.flat().map(t=>Math.hypot(...residual(end,t))))
   return {angles,degrees:error*180/Math.PI}
 }

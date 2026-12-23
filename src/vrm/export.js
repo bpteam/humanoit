@@ -8,6 +8,7 @@ import {physicsSettings} from '../epic/breasts.js'
 import {fitTPose} from './pose.js'
 import {hideCovered,simplified,splitFace} from './geometry.js'
 import {expressionTable,mouthCloseShape} from './expressions.js'
+import {sampleArms,finishCorrectives,extensionName} from './correctives.js'
 import {strandMesh,shadeScalp} from './strands.js'
 import {hairSprings,breastSprings,clothSprings,bodyColliders,smoothWeights,springExtension} from './springs.js'
 
@@ -95,7 +96,7 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
     if(target==='mobile'&&state.look.faceFidelity===true&&state.look.fiberOutput!=='none')state.look.fiberOutput='bake'
     ctx.stage.update(m,{...state.look,shade:'studio'},false)
     const apexes=breastShapes(b,m,m.rest?.breastCages),physics=physicsSettings(state.detail?.breasts?.physics)
-    let bones,physicsBlock,gaze
+    let bones,physicsBlock,gaze,correctives
     const constraints=[]
     // Runs on the finished game skeleton, just before the file is written.
     async function prepare(out,assembly){
@@ -111,9 +112,13 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
       const sources=new Map(bones.map(b=>[b,source.get(b.name)]))
       const body=out.getObjectByName('Fitted body'),studio=ctx.stage.figure.studio
       out.traverse(mesh=>{if(mesh.isSkinnedMesh&&mesh.userData.ultrahumanGarment)smoothWeights(mesh)})
+      const worn=[]
+      out.traverse(mesh=>{if(mesh.isSkinnedMesh&&mesh.userData.ultrahumanGarment)worn.push(mesh)})
       const colliders=bodyColliders(body.geometry,bones,bone)
       const springs=clothSprings(out,body.geometry,bone,budget.cloth,constraints)
       springs.push(...breastSprings(out,bone('UpperChest'),apexes,physics))
+      // After the springs: they change the skin weights these shapes correct.
+      correctives=await sampleArms({ctx,state,body,garments:worn,sources,progress})
       const hair=out.getObjectByName('Baked hair cards')
       if(hair&&studio?.locks){
         const {cards,clusters,rig}=studio.locks
@@ -149,6 +154,7 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
         if(face)face.geometry=await simplified(face.geometry,budget.face,.002)
         out.getObjectByName('Peach fuzz')?.removeFromParent()
       }
+      finishCorrectives([torso,face,...garments].filter(Boolean))
       physicsBlock=springExtension(springs,colliders)
       // VRM characters stand on zero. Shoe soles reach slightly below the feet.
       let floor=Infinity
@@ -162,14 +168,15 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
         VRMC_vrm:{specVersion:'1.0',
           meta:{name:state.name||name,version:'1',authors:['Humanoit'],licenseUrl:'https://vrm.dev/licenses/1.0/'},
           humanoid:{humanBones:Object.fromEntries(bones.map(bone=>[human(bone.name),{node:index(bone)}]))},
-          expressions:expressionTable(json),lookAt:gaze},
+          expressions:expressionTable(json,correctives.drivers.flatMap(d=>d.poses.map(p=>p.expression))),lookAt:gaze},
+        [extensionName]:correctives,
         VRMC_springBone:physicsBlock(index)}
       for(const {node,source,weight} of constraints){
         const definition=json.nodes[index(node)]
         definition.extensions={...definition.extensions,VRMC_node_constraint:{specVersion:'1.0',constraint:{rotation:{source:index(source),weight}}}}
         writer.extensionsUsed.VRMC_node_constraint=true
       }
-      writer.extensionsUsed.VRMC_vrm=writer.extensionsUsed.VRMC_springBone=true
+      writer.extensionsUsed[extensionName]=writer.extensionsUsed.VRMC_vrm=writer.extensionsUsed.VRMC_springBone=true
     }})
     return await withBakedHair(ctx,()=>glb(ctx.stage,name,Math.min(ctx.resolution||2048,budget.textureSize??Infinity),
       {state,shapes,game:{profile:'godot'},prepare,plugin,progress}))
