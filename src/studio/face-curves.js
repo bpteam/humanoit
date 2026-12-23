@@ -2,6 +2,7 @@ import {groomMismatch} from '../portrait/fiber-recipe.js'
 import {Matrix4,Vector3} from 'three'
 import {strToU8} from 'fflate'
 import {epicExportNotice} from '../epic/export-terms.js'
+import {usesCharacterPackage} from '../character/export-source.js'
 import {fiberBindings,fiberOutput} from './fiber-export.js'
 import {fiberGroups} from './fiber-roots.js'
 import {faceCapabilities} from './face-capabilities.js'
@@ -78,7 +79,7 @@ function snapshot(figure,bind,output){
   return {payload,manifest,rgba}
 }
 
-export async function faceCurveFiles(stage,bind='posed'){
+export async function faceCurveFiles(stage,bind='posed',state){
   const output=fiberOutput(stage.look)
   if(!output||output==='none')throw Error('Enable facial hair export in Brows & lashes first.')
   const read=()=>snapshot(stage.figure,bind,output)
@@ -115,7 +116,7 @@ export async function faceCurveFiles(stage,bind='posed'){
     'During deformation rotate each path with its triangle frame about that anchor. Repeated indices identify an edge.',
     'UV uses the face tile with bottom-left origin. Missing UVs are null in JSON and (-1,-1) in Alembic.',
     'Live shading, interactive brushes and animation tracks stay in the editor. Keep the project for authoring.',
-    ...epicExportNotice
+    ...(!state||usesCharacterPackage(stage.figure.body,state,'faceCurves')?epicExportNotice:[])
   ].join('\n'))
   return files
 }

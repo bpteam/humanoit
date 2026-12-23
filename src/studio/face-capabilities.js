@@ -1,5 +1,14 @@
 // Shared by the editor and the exported manifests. Never copy character
 // state, reference images, fitted IDs or brush strokes into this report.
+export function expressionMetadata({shapes,poseGrid,gameMix}){
+  const count=shapes?.length??0
+  if(!count)return {shapes:0,limitations:['Local calibration']}
+  const shapeSource=poseGrid||gameMix?'Sampled expression poses on the fitted character':
+    'ARKit-compatible expressions fitted to the neutral face'
+  return {shapes:count,shapeSource,limitations:['Local calibration','No independent Mouth Close pose',
+    'No tongueRoll channel','Use joint motion and expression shapes separately']}
+}
+
 export function faceCapabilities(look,kind='glb'){
   const output=look?.faceFidelity===true?look.fiberOutput??'strands':'none'
   const report={version:1,kind,skin:'Omitted',eyes:'Omitted',mouth:'Omitted',hair:'Omitted',motion:'Static',limitations:[]}

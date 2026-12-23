@@ -88,3 +88,29 @@ export function recordHeadVerdict(node,event){
   node.headReviews=role==='critic'?[entry]:[...previous.filter(r=>r.role==='critic'),entry]
   node.summary=verdict+' · '+notes.slice(0,470)
 }
+
+const openReviews=node=>(node.headReviews??[]).filter(r=>r.verdict!=='PASS'&&r.preview===node.outputs['fit-preview'])
+export const headExceptions=node=>openReviews(node)
+  .flatMap(r=>[r.verdict+' · '+r.notes,r.geometry,r.portrait,r.motion]).filter(Boolean)
+
+// Without a critique on this exact preview there is nothing to put on record.
+export function canAcceptHead(node){
+  return node.id==='head'&&!node.job&&['ready','working','error'].includes(node.status)&&openReviews(node).length>0
+}
+
+// The artist can keep a face that review did not pass. This records their
+// decision and the open differences. The verdict stays as the critic left it.
+export function acceptHead(node,event,revision){
+  const preview=node.outputs['fit-preview']
+  if(!canAcceptHead(node)||event.reviewImage!==preview)
+    throw Error('Check the latest Head fit-preview and its critique before accepting this draft.')
+  if(!event.stamp||event.stamp!==node.headStamp)
+    throw Error('The character changed. Publish and critique a new Head fit-preview first.')
+  const exceptions=headExceptions(node)
+  node.accepted={revision,preview,exceptions}
+  node.outputs={...node.outputs,'review-sheet':preview}
+  delete node.outputs['fit-preview']
+  node.summary='Accepted as shown. '+exceptions.join(' ').slice(0,470)
+  node.agents=[]
+  delete node.decision
+}

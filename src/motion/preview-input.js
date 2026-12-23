@@ -34,6 +34,10 @@ export function previewInput(ctx,template,faceOnly=false){
   const regions={}
   for(const k of ['thigh','calf','gluteus','bicep','forearm','hand','arms'])regions[k]=root.regions[k]
   const body={jointNames,parents:parents.slice(),topology,anchor,triangles,engine,regions}
+  if(root.segmentDrivers)body.segmentDrivers={...root.segmentDrivers}
+  // Digit smoothing uses only the local edge changes. The import chart
+  // and all of its material rows stay on the editor thread.
+  if(root.edgeRotations)body.edgeRotations=root.edgeRotations
   const {positions,joints,rotations,values,skin,restPositions,restJoints,restRotations}=m
   const {globals,headProjection,attachmentTransform,breastCages,gluteCages}=m.rest
   const {anchor:face,raw,teeth,eyeLeft,eyeRight,lashes}=m.head

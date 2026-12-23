@@ -1,5 +1,6 @@
 import {BufferAttribute,BufferGeometry,DoubleSide,FrontSide,Matrix4,Mesh,MeshStandardMaterial,Quaternion,SkinnedMesh,Vector3} from 'three'
 import {fiberState} from '../portrait/fiber-light.js'
+import {sampleLashCells} from '../character/lash-surface.js'
 import {browVolume,hybridRibbons} from './fiber-hybrid.js'
 import {faceRootLookup} from './fiber-roots.js'
 import {fiberCorrections} from '../rig/fiber-residual.js'
@@ -120,6 +121,22 @@ export function bindRoots(geometry,skin,bindings,stride){
     geometry.deleteAttribute('weights_'+i)
   }
   return maximum
+}
+
+// Use the same interior sample for positions, UVs and expression deltas.
+// Run on the export clone for both the posed body and the full facial rig.
+export function portableLashCards(geometry,fans){
+  if(!fans)return
+  const {position,normal,uv}=geometry.attributes
+  const fields=new Set([position,normal,uv,...geometry.morphAttributes.position??[]])
+  for(const field of fields){
+    if(!field)continue
+    if(field.count!==fans.count+fans.bend.length)throw Error('Invalid lash export layout')
+    sampleLashCells(fans,field.array,field.itemSize,true)
+  }
+  if(normal)geometry.normalizeNormals()
+  if(geometry.boundingBox)geometry.computeBoundingBox()
+  if(geometry.boundingSphere)geometry.computeBoundingSphere()
 }
 
 // Cards retain their UV seams and authored shape. Each vertex uses the

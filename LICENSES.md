@@ -29,6 +29,8 @@ The two Anime cards in `public/thumbs/bodies/anime.webp` and `public/thumbs/face
 
 ## Local inputs
 
+The editor checks the loaded character profile and relevant attachments before export. Native exports from the fully upgraded Petite profile skip the character package dialog. Older profiles and imported package assets may still trigger it. This check does not grant redistribution rights or change the terms of any input.
+
 | Package or input | License or notice |
 | --- | --- |
 | Humanoit Starter v6 | Built-in Humanoit recipes for the Petite and Anime bodies, Neutral and Anime faces, hands, feet, clothing and After Hours looks. Character data, the optional Shadow Blonde package and fabric maps remain separate. |

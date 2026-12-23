@@ -1,3 +1,4 @@
+import {mirrorVertex} from './symmetry.js'
 import {blendPatch,projectRegions} from '../conform/face-projection.js'
 import {checkFaceSteps} from './operations.js'
 import {Euler,Quaternion,Matrix4} from 'three'
@@ -123,7 +124,7 @@ export function createIdentity(db,listing,finishDonor=shape=>({shape}),storeLids
     }
     function change(vertex,t,weight=1,both=symmetric){
       if(!Number.isInteger(vertex)||vertex<0||vertex>=HEAD)return
-      const pair=db.mirror[vertex]
+      const pair=mirrorVertex(db,vertex)
       function add(i,mirror){
         const delta=targets.get(i)||offset()
         for(let k=0;k<3;k++){
@@ -159,7 +160,7 @@ export function createIdentity(db,listing,finishDonor=shape=>({shape}),storeLids
       const v=byId.get(id)??Number(id)
       if(!Number.isInteger(v)||seen.has(v)||!delta)continue
       change(v,delta)
-      if(symmetric)seen.add(db.mirror[v])
+      if(symmetric)seen.add(mirrorVertex(db,v))
     }
     for(const p of db.patches)closeTransform(p,state[p.index],settings.bounds!==false)
     sculpt(state,markers,targets,settings)

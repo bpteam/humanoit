@@ -19,6 +19,39 @@ export function legCover(body,rest,map){
   const tree=new MeshBVH(geometry,{strategy:CENTER,indirect:true})
   const tri=new Triangle(),hit={point:new Vector3()},v=new Vector3(),w=v.clone(),n=v.clone(),q=v.clone()
 
+  // Independent clamping to an inset surface can put both sides of a
+  // small phalanx on the same face. Move its neighbourhood together,
+  // before collecting skin witnesses. A Gaussian shift h with radius
+  // >=2h has a spatial derivative below .31; this keeps the continuous
+  // map injective. The triangulated result still needs a crossing check.
+  function seatRay(bind,inset){
+    const tip=new Vector3(),normal=new Vector3(),d=new Vector3()
+    for(let step=0;step<14;step++){
+      let deficit=0
+      for(let i=0;i<bind.length;i+=3){
+        v.fromArray(bind,i)
+        const near=tree.closestPointToPoint(v,hit,0,step ? .007 : .016)
+        if(!near)continue
+        const k=near.faceIndex*3
+        tri.setFromAttributeAndIndices(geometry.attributes.position,faces[k],faces[k+1],faces[k+2])
+        tri.getNormal(n)
+        const gap=n.dot(q.subVectors(hit.point,v))
+        if(gap>=inset-deficit)continue
+        deficit=inset-gap
+        tip.copy(v)
+        normal.copy(n)
+      }
+      if(deficit<.00013)break
+      const h=Math.min(.0032,deficit+.00005)
+      const r=Math.max(.0055,2.1*h)
+      for(let i=0;i<bind.length;i+=3){
+        d.fromArray(bind,i)
+        const w=Math.exp(-.5*d.distanceToSquared(tip)/(r*r))
+        d.addScaledVector(normal,-h*w).toArray(bind,i)
+      }
+    }
+  }
+
   function seat(bindings){
     // Reuse the neutral articular clearance pass from the foot inspector.
     const bones=bindings.filter(b=>b.bone).map(({bind,part,bone})=>({
@@ -35,6 +68,8 @@ export function legCover(body,rest,map){
   function couple({part,bind,bone,local}){
     const anchored=typeof bone==='number'
     const soft=!bone
+    const ray=anchored||part.id?.startsWith('metatarsal')
+    if(ray)seatRay(bind,anchored?.0021:.0038)
     const samples=[]
     for(let i=0;i<bind.length;i+=3){
       const y=local[i+1]
@@ -48,7 +83,8 @@ export function legCover(body,rest,map){
       tri.getNormal(n)
       const gap=n.dot(q.subVectors(hit.point,v))
       if(!tri.getBarycoord(hit.point,w))continue
-      const inset=soft?(y<0?.0041:.0032):anchored?.0028:.0038
+      // Do not collapse the fitted ray back onto this single face.
+      const inset=ray?gap:soft?(y<0?.0041:.0032):.0038
       // A witness on a shared edge has two valid face normals. For a
       // rigid seat use the shortest direction, independent of winding.
       if(!soft&&!anchored&&near.distance>1e-6)n.copy(q).multiplyScalar(Math.sign(gap)/near.distance)

@@ -5,13 +5,19 @@ const names=['medial','lateral','soleus']
 const slices=64
 const mix=(a,b,f)=>a+(b-a)*f
 
+export function muscleDrive(drive,key,layer){
+  if(key==='gastro'&&layer==='medial')return drive.medial??drive.gastro
+  if(key==='gastro'&&layer==='lateral')return drive.lateralHead??drive.gastro
+  return drive[key]??0
+}
+
 // A low-resolution material cage for each belly. Keep this in the pose
 // pipeline, not in the optional inspector: installing a study pack or opening
 // a viewport must never change a saved character, export or cached motion.
 function fibre(id,section,{paths,peaks}){
   const path=paths[id],peak=peaks[id]
   const deep=id==='soleus'
-  const lift=new Float32Array(slices+1)
+  const lift=new Float32Array(slices+1),fascia=new Float32Array(slices+1)
   const lo=path[0][0]/100,hi=path.at(-1)[0]/100
   const rows=Array.from({length:slices+1},(_,i)=>{
     const t=i/slices,at=clamp(t,lo,hi)
@@ -19,15 +25,19 @@ function fibre(id,section,{paths,peaks}){
     const [,,rx,rz]=section(at)
     const radius=Math.sqrt(rx*rz*w*d)
     const weight=smooth(lo,peak,t)*smooth(hi,peak,t)
-    return {t,x,z,w,d,radius,weight,shift:0,scale:1,lift:0}
+    // Series extension moves the myotendinous junction. It vanishes
+    // toward both the heel and the proximal attachment.
+    const tendon=smooth(.065,lo,t)*smooth(peak+.045,lo,t)
+    return {t,x,z,w,d,radius,weight,tendon,shift:0,scale:1,lift:0}
   })
   // Contract along the fibres. Distribute the change in length between
-  // neighbouring stations. The endpoints cannot move off their attachments.
+  // neighbouring stations, without moving the heel or the origin.
   function update(drive,glide){
-    const effort=deep?drive.soleus:drive.gastro
+    const effort=deep?drive.soleus:muscleDrive(drive,'gastro',id)
     const contraction=effort*(deep?.32:.36)
     const slide=(deep?-.32:1)*(.023*drive.slide+glide)
-    for(const r of rows)r.shift=r.weight*(slide+contraction*(peak-r.t))
+    const travel=drive[id+'Travel']??0
+    for(const r of rows)r.shift=r.weight*(slide+contraction*(peak-r.t))+r.tendon*travel
     for(let i=0;i<=slices;i++){
       const r=rows[i],a=rows[Math.max(i-1,0)],b=rows[Math.min(i+1,slices)]
       const stretch=1+(b.shift-a.shift)/(b.t-a.t)
@@ -43,11 +53,16 @@ function fibre(id,section,{paths,peaks}){
       const u=(r.t-a.t-a.shift)/(b.t+b.shift-a.t-a.shift)
       lift[i]=mix(a.radius*a.scale,b.radius*b.scale,u)-r.radius
     }
-    // Distribute a section's lift along neighbouring fascicles too.
-    // Without this, a change in slope reads as a hard transverse ridge.
+    // Spread stress along the fascia, not across the groove between
+    // the heads. A wider second pass removes transverse rings where the
+    // moving fascicles narrow abruptly into their attachments.
     for(let i=0;i<=slices;i++){
       const a=Math.max(0,i-2),b=Math.min(slices,i+2)
-      rows[i].lift=(lift[a]+lift[b]+4*(lift[Math.max(i-1,0)]+lift[Math.min(i+1,slices)])+6*lift[i])/16
+      fascia[i]=(lift[a]+lift[b]+4*(lift[Math.max(i-1,0)]+lift[Math.min(i+1,slices)])+6*lift[i])/16
+    }
+    const w=drive.medial!=null?3:0
+    for(let i=0;i<=slices;i++){
+      rows[i].lift=.5*fascia[i]+.25*(fascia[Math.max(i-w,0)]+fascia[Math.min(i+w,slices)])
     }
   }
   return {rows,deep,update}
@@ -85,8 +100,20 @@ export function calfFibres(section,length,points,area,layout){
   }
   function push(drive,glide){
     update(drive,glide)
-    for(const p of points)p.lift=0
-    for(const {p,a,b,u,weight} of links)p.lift+=weight*mix(a.lift,b.lift,u)
+    // A taut cord is more exposed as the adjacent bellies draw up.
+    const loaded=drive.medial!=null
+    const cord=drive.achilles*(loaded?.04+.07*(drive.gastro+drive.soleus):.048)
+    for(const p of points){
+      const m=p.activeModes
+      p.lift=p.size*(m.planes+m.front*drive.anterior+m.side*drive.lateral+m.cord*cord)
+      if(loaded){
+        p.lift+=p.size*(m.inner*drive.medial+m.outer*drive.lateralHead+m.deep*drive.soleus)
+        p.lift+=p.belly*(p.a*drive.out+p.b*drive.front)
+      }
+    }
+    // A low soleus insertion can reach the ankle. Blend its moving
+    // field out at the same boundary as the other loaded contours.
+    for(const {p,a,b,u,weight} of links)p.lift+=(loaded?p.edge:1)*weight*mix(a.lift,b.lift,u)
     // Redistribute under the fascia. Do not turn a local contraction into
     // net inflation, even on meshes with very uneven sampling.
     let flux=0

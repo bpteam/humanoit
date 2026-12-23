@@ -19,6 +19,7 @@ import {jointProperties} from './parts.js'
 import {clothingWorkspace} from '../clothing/workspace.js'
 import {getAsset,cacheClothPreview} from './storage.js'
 import {confirmHairExport} from '../hair-studio/export-terms.js'
+import {characterNotice} from '../character/export-source.js'
 import {stateType} from '../epic/identity-files.js'
 import {identityKey,isRigged,checkRig,lockMessage} from '../rig/schema.js'
 import {resetPoint,restoreTab} from './reset.js'
@@ -495,7 +496,8 @@ const ctx={
   },
   async downloadProject(state=ctx.snapshot(true)){
     if(!await confirmHairExport(state.look?.groom,undefined,state.attachments?.groom?.id).catch(e=>{ctx.error(e);return false}))return false
-    return ctx.task('Packing project…',async()=>download(await bundle(state),projectFilename(state),'application/zip'))
+    const notice=characterNotice(ctx.runtime.root,state,'project')
+    return ctx.task('Packing project…',async()=>download(await bundle(state),projectFilename(state),'application/zip',{covered:!!notice,kind:notice}))
   },
   async importDocument(file){
     return ctx.task('Importing '+file.name+'…',async()=>{

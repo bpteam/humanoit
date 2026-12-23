@@ -71,6 +71,17 @@ function termsBrowser(t){
   return {prompts,storage}
 }
 
+test('MCP exports a fitted native character in a fresh session without recording consent',async t=>{
+  const {prompts,storage}=termsBrowser(t)
+  const options={signal:new AbortController().signal,progress:()=>{}}
+  const exported={file:'test.glb',bytes:48,preset:'rigged'}
+  const ctx={origin:{folderId:'f'},s:{engine:'epic'},runtime:{root:{fittedControls:true}},
+    async task(){return exported}}
+  assert.deepEqual(await run(ctx,'humanoit_export',{preset:'rigged',name:'test'},options),exported)
+  assert.equal(prompts.length,0)
+  assert.equal(storage.size,0)
+})
+
 test('MCP export reports pending character terms at once and shows the dialog',async t=>{
   const {prompts}=termsBrowser(t)
   const options={signal:new AbortController().signal,progress:()=>{}}
@@ -83,6 +94,7 @@ test('MCP export reports pending character terms at once and shows the dialog',a
   assert.equal(started,false)
   assert.equal(prompts.length,1)
   assert.match(prompts[0].innerHTML,/Character package terms/)
+  prompts[0].finish('cancel')
 })
 
 test('MCP export reports pending portrait hair terms at once and shows the dialog',async t=>{

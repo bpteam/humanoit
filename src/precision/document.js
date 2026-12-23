@@ -8,7 +8,7 @@ import {checkSmoothing} from '../head/smoothing.js'
 import {checkFaceSteps} from '../head/operations.js'
 import {anatomy} from '../head/anatomy.js'
 import {beardKeys,appearanceControls,defaults} from '../portrait/complexion.js'
-import {checkPartOffsets} from '../head/part-offsets.js'
+import {checkPartOffsets,migratePartOffsets} from '../head/part-offsets.js'
 import {checkPerformanceValues,fidelityFileKeys,readFidelity} from '../portrait/fidelity-file.js'
 import {validateLipLook} from '../lips/map.js'
 const lipKeys=appearanceControls.filter(c=>c.group==='Lips').map(c=>c.id)
@@ -59,6 +59,12 @@ export async function readFaceFile(file){
   if(file.size>fileLimit)throw Error('Face file too large')
   const doc=JSON.parse(await file.text())
   checkFaceSize(doc,file.size)
+  return doc
+}
+
+export async function openFaceDocument(obj,head){
+  const doc=parseFace(obj,head)
+  if(import.meta.env?.HUMANOIT_PROFILE_ONLY)await migratePartOffsets(doc.head)
   return doc
 }
 

@@ -17,7 +17,7 @@ import './studio.css'
 import {download,button,tool,h,div,span,select,clamp,pressed,attr,$} from '../app/ui.js'
 import {faceBalance} from './balance/panel.js'
 import {createViewport} from './viewport.js'
-import {faceDocument,faceJSON,readFaceFile,parseFace,sharedKey,draftKey} from './document.js'
+import {faceDocument,faceJSON,readFaceFile,openFaceDocument,parseFace,sharedKey,draftKey} from './document.js'
 import {groups,curves,definition,locationName,newPoints} from './features.js'
 import {appearanceControls} from '../portrait/complexion.js'
 import {maxPoints} from '../head/precision.js'
@@ -426,7 +426,7 @@ function header(){
   const open=tool('FileUp','Import face',()=>file('.json',async f=>{
     const data=await readFaceFile(f)
     await head.enableCreator()
-    doc=parseFace(data,head);dentalReturn=undefined;expression='';header();update()
+    doc=await openFaceDocument(data,head);dentalReturn=undefined;expression='';header();update()
   }))
   const exp=tool('Download','Export face',()=>{
     try{download(faceJSON(doc),doc.name+'.face.json','application/json')}
@@ -517,7 +517,7 @@ async function boot(){
   if(params.has('region')){chooseRegion(params.get('region'));tab='Shape'}
   try{
     const raw=params.has('from')?localStorage.getItem('forma.face.entry'):localStorage.getItem(draftKey)
-    if(raw){await head.enableCreator();doc=parseFace(JSON.parse(raw),head)}
+    if(raw){await head.enableCreator();doc=await openFaceDocument(JSON.parse(raw),head)}
     if(params.has('from'))doc.look.hair='none'
   }catch(e){notify('Could not restore this face. '+e.message)}
   const bar=h('header');bar.id='bar'

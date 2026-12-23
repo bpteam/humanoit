@@ -1,3 +1,4 @@
+import {surfaceCoordinate} from '../epic/bind.js'
 import {restoreHeadFrame} from '../head/projection.js'
 import {poseTorso,shapeTorso} from '../epic/torso.js'
 import {activeDetail} from '../epic/breasts.js'
@@ -249,8 +250,8 @@ export function createIdentity(b,rig,mesh,archive,editor){
         // in EvaluateState. Preserve the original attachment offset at
         // full strength and let it vanish at zero strength.
         if(joints!==restJoints)for(const [v,j] of b.surface)for(let c=0;c<3;c++){
-          const k=j*3+c,i=v*3+c
-          joints[k]=positions[i]+intensity*(restJoints[k]-restPositions[i])
+          const k=j*3+c
+          joints[k]=surfaceCoordinate(positions,v,c)+intensity*(restJoints[k]-surfaceCoordinate(restPositions,v,c))
         }
       }
       const cm=Float32Array.from(positions,v=>100*v),n=normals(positions,b.triangles)

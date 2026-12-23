@@ -5,6 +5,7 @@ import {coverField} from './lower-leg-anatomy.js'
 import {insertionSteps} from './lower-leg-contours.js'
 import {heelInsertion,legCover} from './leg-cover.js'
 import {calfLayers} from './calf-layers.js'
+import {muscleDrive} from './calf-fibres.js'
 import {calfSurface} from './calf-surface.js'
 import {achillesSurface} from './calf-achilles.js'
 import {registerLeg} from './leg-registration.js'
@@ -152,7 +153,7 @@ export function bindLegAtlas(body,side,rest,atlas){
     field(skinPoints,space)
     for(const {part,bind,bone,samples,follow} of ordered){
       const {positions:p,key}=part,rig=bone?motion.ids.get(bone):calf
-      const activity=part.activation=drive[key]??0
+      const activity=part.activation=muscleDrive(drive,key,part.layer)
       if(part.id==='achilles')part.support=support
       if(key==='gastro'&&part.layer)part.excursion=1000*delta[part.layer]
       let minimum=Infinity

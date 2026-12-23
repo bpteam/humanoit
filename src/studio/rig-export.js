@@ -1,9 +1,9 @@
 import {portableDentition} from './enamel-export.js'
 import {portableEye} from '../portrait/cornea.js'
 import {performanceSettings} from '../head/performance.js'
-import {bindLashCards,facialHairExport,writeFiberMorphs} from './fiber-export.js'
+import {bindLashCards,facialHairExport,portableLashCards,writeFiberMorphs} from './fiber-export.js'
 import {expressionAtlas} from './expression-atlas.js'
-import {faceCapabilities} from './face-capabilities.js'
+import {expressionMetadata,faceCapabilities} from './face-capabilities.js'
 import {portableTangents,shapeNormals} from '../rig/surface.js'
 import {neutralStockings,stockingBinder,visibleGarments,garmentReport,isFittedStocking} from '../rig/garments.js'
 import {portableNailFilm} from '../extremities/finger-nail-film.js'
@@ -13,6 +13,7 @@ import {exportGeometry,bakeOutfit} from './bake.js'
 import {readyGarmentMaps} from '../clothing/shader.js'
 import {withTearPixels} from '../clothing/tear-render.js'
 import {epicExportNotice} from '../epic/export-terms.js'
+import {usesCharacterPackage} from '../character/export-source.js'
 import {garmentBinder,importBinder,garmentCoverage,garmentMaterials,garmentOwner,garmentName,compactGarment,refineExportSurface} from '../clothing/export.js'
 
 // Transform each world-space bind into a local transform without assuming
@@ -78,6 +79,7 @@ function prepareSource(stage,title,resolution,rigged,assembly,shapes,items=[]){
     // Only known body parts participate in name-based face and shape layouts.
     if(!garment){
       assembly?.skin(geometry,name,shapes)
+      if(rigged&&name==='Eyelash cards')portableLashCards(geometry,m.head?.layout.lashAtlas?.fans)
       if(rigged&&geometry.userData.lashBindings)cards=bindLashCards(geometry,b,g,assembly?.fiberFit)
       else assembly?.multi?.apply(geometry,name)
       if(assembly&&mat.normalMap)portableTangents(geometry,name==='Fitted body'?b.originalLayout:null)
@@ -271,8 +273,7 @@ export async function glb(stage,title,resolution,rig,{state=rig?.state,onGarment
       if(assembly.fiberFit&&out.userData.faceHair)out.userData.faceHair.motionFit=await assembly.fiberFit.finish(rig.progress,animations[0]??mix?.clip,out)
       if(rig.reel&&rig.shapes?.length)animations.push(shapeReel(out,rig.poseGrid))
       out.userData.ultrahuman={version:1,units:'metres',bind:'A',...assembly.stats,optimized:stats.changed,
-        maxInfluences:assembly.multi?.maximum||4,weightSets:assembly.multi?.sets||1,shapes:rig.shapes?.length||0,shapeSource:'UE 5.9 MetaHuman ARKit poses on fitted neutral face',
-        limitations:['Local calibration','No independent Mouth Close pose','No tongueRoll channel','Use joint motion and expression shapes separately']}
+        maxInfluences:assembly.multi?.maximum||4,weightSets:assembly.multi?.sets||1,...expressionMetadata(rig)}
       if(rig.poseGrid)out.userData.ultrahuman.poseGrid=rig.poseGrid
       if(rig.gameMix){
         const {reducedMixClip}=await import('../rig/pose-mix-export.js')
@@ -309,11 +310,11 @@ export async function glb(stage,title,resolution,rig,{state=rig?.state,onGarment
       out.userData.faceFidelity=capabilities
     }
     onGarments?.(garments)
-    const credits=state?.engine==='epic'?epicExportNotice:[]
+    const credits=usesCharacterPackage(b,state,rig?.speech?'voice':'glb')?epicExportNotice:[]
     const exporter=new GLTFExporter()
     exporter.register(writer=>({
       beforeParse(){
-        writer.json.asset.copyright=credits.join('\n').trim()
+        if(credits.length)writer.json.asset.copyright=credits.join('\n').trim()
         assembly?.writeFaceSkin?.(writer)
       },
       writeMesh(mesh,definition){

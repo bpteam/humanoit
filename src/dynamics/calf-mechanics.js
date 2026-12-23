@@ -1,34 +1,9 @@
 import {applyLowerLeg,lowerLeg} from '../extremities/lower-leg.js'
 import {calfStiffness} from '../extremities/foot-response.js'
-import {segments,ankleUnits,legBalance,solveAnkle} from './ankle-mechanics.js'
+import {ankleSystem} from './calf-load.js'
+import {segments,legBalance,solveAnkle} from './ankle-mechanics.js'
 import {seatProbe} from './calf-surface-contact.js'
 import {calfVolume} from './calf-volume.js'
-
-// Integrate the relative plantar pressure over projected triangle area.
-// This gives only a centre of pressure, not the magnitude of the force.
-function soleArea(body,leg){
-  const selected=new Set(leg.map.filter(i=>body.anchor[3*i+1]<.055))
-  const faces=[],tri=body.triangles
-  for(let i=0;i<tri.length;i+=3){
-    if(selected.has(tri[i])&&selected.has(tri[i+1])&&selected.has(tri[i+2]))
-      faces.push(tri[i],tri[i+1],tri[i+2])
-  }
-  return (p,pressure,forward)=>{
-    if(!pressure)return
-    let total=0,moment=0
-    for(let i=0;i<faces.length;i+=3){
-      const a=faces[i]*3,b=faces[i+1]*3,c=faces[i+2]*3
-      const area=Math.abs((p[b]-p[a])*(p[c+2]-p[a+2])-(p[c]-p[a])*(p[b+2]-p[a+2]))
-      for(let j=i;j<i+3;j++){
-        const k=3*faces[j]
-        if(p[k+1]>.025)continue
-        const w=area*pressure[faces[j]]
-        total+=w;moment+=forward(p[k],p[k+2])*w
-      }
-    }
-    return total>1e-12?moment/total:undefined
-  }
-}
 
 // A solve owns its history. Never modify the actor, its pose cache, or
 // previously returned samples. All test controls are transient. Input can
@@ -41,17 +16,13 @@ export function calfMechanics(body,rest,side,quality){
   const scale=Math.hypot(basis.front.x,basis.front.z)
   const forward=(x,z)=>(basis.front.x*x+basis.front.z*z)/scale
   const point=v=>[forward(v.x,v.z),v.y]
-  const sole=soleArea(body,leg)
+  const {sole,units,foot,length}=ankleSystem(body,rest,leg)
   const skin=new Set(leg.points.map(p=>p.k/3)),triangles=[]
   for(let i=0;i<body.triangles.length;i+=3){
     const a=body.triangles[i],b=body.triangles[i+1],c=body.triangles[i+2]
     if(skin.has(a)&&skin.has(b)&&skin.has(c))triangles.push(3*a,3*b,3*c)
   }
   const volume=calfVolume(leg,rest.calfPadding?.[index],quality)
-  const [,,w,d]=leg.section(.65)
-  const units=ankleUnits(basis.length,w*d/.00375,leg.layout.offsets)
-  const foot=leg.ids.ball*3
-  const length=Math.hypot(...Array.from(rest.joints.slice(foot,foot+3),(v,i)=>v-rest.joints[3*leg.ids.foot+i]))
   function solve(frame,{digits=frame.digits,mass=70,gravity=9.81,time,vertical,horizontal=0,
     cop,contacts,brace,command,probe,obstacles,iterations,acceleration,planar,actuator}={},prior){
     const p=frame.positions

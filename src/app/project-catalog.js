@@ -76,9 +76,8 @@ export function recordVisit(origin){
 }
 
 // Resolve optional thumbnail URLs only after the workspace has mounted its package reader.
-import {migratedURL} from '../character/compatibility.js'
 export const presetThumbnail=(id,engine)=>engine==='epic'?
-  bodyPreset(id)?.thumb??(id==='asian'?migratedURL('petite.jpg'):null)??presetPreview('epic-'+id):'./thumbs/'+engine+'-'+id+'.jpg'
+  bodyPreset(id)?.thumb??presetPreview('epic-'+id):'./thumbs/'+engine+'-'+id+'.jpg'
 const templates=()=>Object.keys(engines).flatMap(engine=>presetsFor(engine).map(preset=>({
   engine,preset,name:names[preset],thumb:presetThumbnail(preset,engine),
   path:engines[engine]+(engine==='epic'?' · Full character':' · Body and pose')

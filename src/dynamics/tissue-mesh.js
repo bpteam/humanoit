@@ -61,7 +61,7 @@ function volume(p,a,b,c,d,g,t){
   const l=p[d]-p[a],m=p[d+1]-p[a+1],n=p[d+2]-p[a+2]
   const bx=v*n-w*m,by=w*l-u*n,bz=u*m-v*l
   const det=x*bx+y*by+z*bz
-  if(!g)return det
+  if(!g&&!t)return det
   const j=det/t.rest
   if(j<=.05)return Infinity
   const cx=m*z-n*y,cy=n*x-l*z,cz=l*y-m*x
@@ -70,6 +70,7 @@ function volume(p,a,b,c,d,g,t){
   if(!t.prepared){
     t.prepared=true
     t.grad=[[ax/det,ay/det,az/det],[bx/det,by/det,bz/det],[cx/det,cy/det,cz/det],[dx/det,dy/det,dz/det]]
+    if(!g)return
     const k=t.k/(t.rest*t.rest)
     g[a]+=k*ax*ax;g[a+1]+=k*ay*ay;g[a+2]+=k*az*az
     g[b]+=k*bx*bx;g[b+1]+=k*by*by;g[b+2]+=k*bz*bz
@@ -88,24 +89,42 @@ function volume(p,a,b,c,d,g,t){
   return (.5*t.k*log-t.mu)*log-1.5*t.mu
 }
 
+// Share the material, gradients and lumped masses with the small-strain
+// playback projection. Only the nonlinear solver needs the preconditioner.
+export function tissueElement(rest,{ids,cover,glide,braced},weights){
+  const [a,b,c,d]=ids.map(i=>3*i)
+  const v=volume(rest,a,b,c,d),size=Math.abs(v)/6
+  if(!(size>1e-14))return
+  const t={a,b,c,d,rest:v,k:size*(glide?38000:cover?62000:105000),mu:0,prepared:false,grad:null}
+  // In the mobile model the deep layers brace as they contract.
+  // Keeping the resting bulk term while increasing shear ninefold
+  // otherwise makes a maximally active compartment highly compressible.
+  if(braced)t.restBulk=t.k
+  volume(rest,a,b,c,d,weights,t)
+  return {t,size,mass:size*(glide?1000:cover?920:1050)/4,shear:size*(glide?380:cover?3400:8800)}
+}
+
+export function membrane(a,b){
+  return a.ring!==b.ring?0:a.skin?53000:a.fascia?31000:0
+}
+
 export function tissueMesh(nodes,cells){
   const n=3*nodes.length
   const rest=Float64Array.from(nodes.flatMap(v=>v.position))
   const weights=new Float64Array(n),mass=new Float64Array(n)
   const edges=[],tetrahedra=[],assembly=[],lookup=new Map()
   let initial=0
-  for(const {ids,cover} of cells){
-    const [a,b,c,d]=ids.map(i=>3*i)
-    const v=volume(rest,a,b,c,d),size=Math.abs(v)/6
-    if(!(size>1e-14))throw Error('Degenerate reference cell')
+  for(const cell of cells){
+    const {ids,cover}=cell
+    const element=tissueElement(rest,cell,weights)
+    if(!element)throw Error('Degenerate reference cell')
+    const {t,size,mass:share,shear}=element
     initial+=size
-    const t={a,b,c,d,rest:v,k:size*(cover?62000:105000),mu:0,prepared:false,grad:null}
     tetrahedra.push(t)
-    volume(rest,a,b,c,d,weights,t)
-    const entry={t,ids,cover,shear:size*(cover?3400:8800),terms:[]}
+    const entry={t,ids,cover,shear,terms:[]}
     assembly.push(entry)
     for(const i of ids){
-      for(let s=0;s<3;s++)mass[i*3+s]+=size*(cover?920:1050)/4
+      for(let s=0;s<3;s++)mass[i*3+s]+=share
       for(const j of ids){
         if(i>=j)continue
         const key=i*nodes.length+j
@@ -120,14 +139,63 @@ export function tissueMesh(nodes,cells){
         // The reference gradients are constant in a linear tetrahedron.
         const ga=t.grad[ids.indexOf(i)],gb=t.grad[ids.indexOf(j)]
         entry.terms.push({edge,radial:-(ga[0]*gb[0]+ga[2]*gb[2]),axial:-ga[1]*gb[1]})
-        const modulus=size/edge.l2
-        if(nodes[i].ring===nodes[j].ring){
-          if(nodes[i].skin)edge.sheet+=modulus*53000
-          if(nodes[i].fascia)edge.sheet+=modulus*31000
-        }
+        edge.sheet+=size/edge.l2*membrane(nodes[i],nodes[j])
       }
     }
     t.grad=null
+  }
+  // Shared exact material for full-space minimisation and projected
+  // corrections. Prepare once for each set of fibre lengths.
+  const stencil=new Float64Array(edges.length*5)
+  function prepare(strain,activation,stiffness,diagonal){
+    // Active contraction along the proximal axis y. For stretch h the
+    // radial stretch is 1/sqrt(h) so Fa preserves volume. Assemble
+    // mu*V*||F Fa^-1||^2 / 2 over reference gradients. Since sum grad N_i
+    // is zero this is an exact signed pair stencil, not length springs.
+    for(const e of edges)e.k=0
+    for(const {t,ids,cover,shear,terms} of assembly){
+      const [a,b,c,d]=ids
+      const active=cover?0:.25*(activation[a]+activation[b]+activation[c]+activation[d])
+      const h=cover?1:1-.25*(strain[a]+strain[b]+strain[c]+strain[d])
+      t.mu=shear*stiffness*(1+8*active)
+      if(t.restBulk)t.k=t.restBulk*(1+4*active*stiffness)
+      for(const {edge,radial,axial} of terms)edge.k+=t.mu*(h*radial+axial/(h*h))
+    }
+    // Keep each signed edge contiguous for repeated line-search passes.
+    let index=0
+    for(const e of edges){
+      stencil[index++]=e.a;stencil[index++]=e.b;stencil[index++]=e.k
+      stencil[index++]=e.sheet;stencil[index++]=e.length
+      if(diagonal)for(let s=0;s<3;s++){
+        const w=e.k+e.sheet*(rest[e.a+s]-rest[e.b+s])**2/e.l2
+        diagonal[e.a+s]+=w;diagonal[e.b+s]+=w
+      }
+    }
+  }
+  function internal(p,g){
+    let energy=0
+    for(let i=0;i<stencil.length;i+=5){
+      const a=stencil[i]|0,b=stencil[i+1]|0,sheet=stencil[i+3]
+      const u=p[a]-p[b],v=p[a+1]-p[b+1],w=p[a+2]-p[b+2]
+      const l2=u*u+v*v+w*w
+      let f=stencil[i+2]
+      energy+=.5*f*l2
+      if(sheet){
+        const length=Math.sqrt(l2)
+        if(length<1e-8)return Infinity
+        const dl=length-stencil[i+4]
+        f+=sheet*dl/length
+        energy+=.5*sheet*dl*dl
+      }
+      g[a]+=f*u;g[a+1]+=f*v;g[a+2]+=f*w
+      g[b]-=f*u;g[b+1]-=f*v;g[b+2]-=f*w
+    }
+    for(const t of tetrahedra){
+      const value=volume(p,t.a,t.b,t.c,t.d,g,t)
+      if(!Number.isFinite(value))return Infinity
+      energy+=value
+    }
+    return energy
   }
   function solve({strain,activation,stiffness,contact,previous,dt,iterations,acceleration}){
     const rate=dt>0?1/dt:0
@@ -139,29 +207,7 @@ export function tissueMesh(nodes,cells){
       goal[i]=start[i]+(previous?previous.velocity[i]*dt*Math.exp(-22*dt):0)
       diagonal[i]+=dynamic[i]
     }
-    // Active contraction along the proximal axis y. For stretch h the
-    // radial stretch is 1/sqrt(h) so Fa preserves volume. Assemble
-    // mu*V*||F Fa^-1||^2 / 2 over reference gradients. Since sum grad N_i
-    // is zero this is an exact signed pair stencil, not length springs.
-    for(const e of edges)e.k=0
-    for(const {t,ids,cover,shear,terms} of assembly){
-      const [a,b,c,d]=ids
-      const active=cover?0:.25*(activation[a]+activation[b]+activation[c]+activation[d])
-      const h=cover?1:1-.25*(strain[a]+strain[b]+strain[c]+strain[d])
-      t.mu=shear*stiffness*(1+8*active)
-      for(const {edge,radial,axial} of terms)edge.k+=t.mu*(h*radial+axial/(h*h))
-    }
-    // Keep each signed edge contiguous for repeated line-search passes.
-    const stencil=new Float64Array(edges.length*5)
-    let index=0
-    for(const e of edges){
-      stencil[index++]=e.a;stencil[index++]=e.b;stencil[index++]=e.k
-      stencil[index++]=e.sheet;stencil[index++]=e.length
-      for(let s=0;s<3;s++){
-        const w=e.k+e.sheet*(rest[e.a+s]-rest[e.b+s])**2/e.l2
-        diagonal[e.a+s]+=w;diagonal[e.b+s]+=w
-      }
-    }
+    prepare(strain,activation,stiffness,diagonal)
     const report={}
     function evaluate(x,g,finish=false){
       let energy=0
@@ -172,27 +218,7 @@ export function tissueMesh(nodes,cells){
         g[i]=dynamic[i]*delta+force
       }
       g[n]=0
-      for(let i=0;i<stencil.length;i+=5){
-        const a=stencil[i]|0,b=stencil[i+1]|0,sheet=stencil[i+3]
-        const u=p[a]-p[b],v=p[a+1]-p[b+1],w=p[a+2]-p[b+2]
-        const l2=u*u+v*v+w*w
-        let f=stencil[i+2]
-        energy+=.5*f*l2
-        if(sheet){
-          const length=Math.sqrt(l2)
-          if(length<1e-8)return Infinity
-          const dl=length-stencil[i+4]
-          f+=sheet*dl/length
-          energy+=.5*sheet*dl*dl
-        }
-        g[a]+=f*u;g[a+1]+=f*v;g[a+2]+=f*w
-        g[b]-=f*u;g[b+1]-=f*v;g[b+2]-=f*w
-      }
-      for(const t of tetrahedra){
-        const value=volume(p,t.a,t.b,t.c,t.d,g,t)
-        if(!Number.isFinite(value))return Infinity
-        energy+=value
-      }
+      energy+=internal(p,g)
       if(contact)energy+=contact.energy(x,g,finish?report:null)
       return energy
     }
@@ -220,5 +246,5 @@ export function tissueMesh(nodes,cells){
     return {displacement,velocity,positions:p,contact:report,steps:result.steps,
       residual,minJ,maxJ,volume:final/initial,energy:result.energy}
   }
-  return {solve,rest,tetrahedra,edges}
+  return {solve,rest,tetrahedra,edges,prepare,internal}
 }

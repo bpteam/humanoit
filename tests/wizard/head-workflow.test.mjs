@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {createWizard,reduceWizard,previewSlots} from '../../src/wizard/model.js'
 import {checkHeadOrder,headStep} from '../../src/wizard/head.js'
+import {nodePhase} from '../../src/wizard/status.js'
 import {dispatchWizard} from '../../src/automation/wizard.js'
 import {commands} from '../../src/automation/wizard-protocol.js'
 import {wizardInstructions} from '../../src/wizard/handoff.js'
@@ -144,4 +145,34 @@ test('only measured tool results can record applied geometry, and supported appe
   for(const stage of ['skin','complexion','eyes','brows','lighting','lips'])assert.equal(parsed({type:'fitPortrait',stage}),true)
   assert.equal(parsed({type:'fitPortrait',stage:'lips',imageId:'https://example.org'}),false)
   assert.equal(parsed({type:'fitPortrait',stage:'nose'}),false)
+})
+
+test('the artist can keep a face its critic did not pass, with the differences on record',()=>{
+  const {scanned,send,preview,current,output}=fixture()
+  const head=()=>current().nodes.head
+  const accept=(extra={})=>send({type:'acceptDraft',nodeId:'head',reviewImage:head().outputs['fit-preview'],...extra})
+  scanned()
+  preview()
+  send({nodeId:'head',type:'surfaceApplied'})
+  for(const slot of ['triptych','eyes','lips'])output('head',slot)
+  send({type:'fitPreview',nodeId:'head',images:[head().outputs.eyes]})
+  assert.throws(accept,/critique/)
+  send({type:'headVerdict',nodeId:'head',role:'critic',reviewer:'critic',verdict:'REWORK',
+    preview:head().outputs['fit-preview'],notes:'Lid fold too round',portrait:'Under-eye skin too smooth'})
+  assert.throws(()=>accept({stamp:'v2'}),/changed/)
+  assert.throws(()=>accept({reviewImage:'old'}),/latest/)
+  const sheet=head().outputs['fit-preview']
+  accept()
+  assert.equal(head().status,'approved')
+  assert.equal(nodePhase(current(),head()),'acceptedDraft')
+  assert.equal(head().outputs['review-sheet'],sheet)
+  assert.deepEqual(head().accepted.exceptions,['REWORK · Lid fold too round','Under-eye skin too smooth'])
+  assert.equal(head().headReviews.at(-1).verdict,'REWORK')
+  send({type:'reject',nodeId:'head',text:'Fix the eyes',reviewImage:sheet})
+  assert.equal(head().accepted,undefined)
+  assert.equal(head().status,'ready')
+  // The assistant can never send this decision itself.
+  const wizardId=crypto.randomUUID()
+  assert.equal(commands.humanoit_wizard_update.inputSchema.safeParse({wizardId,revision:1,
+    event:{type:'acceptDraft',nodeId:'head',reviewImage:sheet}}).success,false)
 })

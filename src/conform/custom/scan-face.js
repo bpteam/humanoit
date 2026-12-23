@@ -5,7 +5,8 @@ import {normals} from '../../math/mesh.js'
 import {readFaceFitModel} from '../face-fit-model.js'
 import {projectRegions} from '../face-projection.js'
 import {applySkin} from '../fit-skeleton.js'
-import {schedule} from './config.js'
+import {schedule,pinAnchors} from './config.js'
+import {scanPoint,constrainPoint} from './anchors.js'
 
 function startRegions(patches,seed){
   let cursor=0
@@ -143,8 +144,8 @@ export async function createFacePass(b,cfg,closest,frame){
     let sum=0,pin=0
     for(let i=0;i<HEAD;i++)sum+=closest(data,3*i).distance**2
     for(const [i,x,y,z] of pins){
-      const k=3*i
-      pin+=(x-data[k])**2+(y-data[k+1])**2+(z-data[k+2])**2
+      const [a,b,c]=scanPoint(data,i,pinAnchors.get(i))
+      pin+=(x-a)**2+(y-b)**2+(z-c)**2
     }
     metrics[offset]=10*Math.sqrt(sum/HEAD)
     metrics[offset+1]=10*Math.sqrt(pin/(pins.length||1))
@@ -181,9 +182,10 @@ export async function createFacePass(b,cfg,closest,frame){
         }
       }
       for(const [i,x,y,z] of pins){
-        plane(i,x,y,z,100*pin,1,0,0)
-        plane(i,x,y,z,100*pin,0,1,0)
-        plane(i,x,y,z,100*pin,0,0,1)
+        const anchor=pinAnchors.get(i)
+        constrainPoint(data,i,anchor,x,y,z,100*pin,plane,1,0,0)
+        constrainPoint(data,i,anchor,x,y,z,100*pin,plane,0,1,0)
+        constrainPoint(data,i,anchor,x,y,z,100*pin,plane,0,0,1)
       }
       cfg.camera?.constrain(data,null,camera,ratio,plane)
       for(const p of model.patches)

@@ -1,5 +1,5 @@
 import {smooth} from '../math/mesh.js'
-import {fibreSample} from './calf-fibres.js'
+import {fibreSample,muscleDrive} from './calf-fibres.js'
 
 // The posterior compartment is a stack, not four independent ellipses.
 // In each transverse plane the outer face of soleus and the deep faces of
@@ -46,7 +46,7 @@ export function posteriorSection(level){
       // Keep the inner margins together while the two bellies widen
       // independently. Shift fullness up the leg during shortening.
       const phase=(t-r.part.peak)/.14
-      const full=drive.gastro*(1-.28*phase*phase)
+      const full=muscleDrive(drive,'gastro',r.part.layer)*(1-.28*phase*phase)
       const edge=sign*x+width+.022*Math.max(0,full)
       const inner=Math.max(sign*x-width,sign*seam+.006)
       r.u=sign*(edge+inner)/2

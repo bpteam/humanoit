@@ -32,7 +32,13 @@ export function measurementReport(ctx){
     if(typeof entry==='number')vertex('body.'+key,key,entry)
     else for(const [name,index] of Object.entries(entry))vertex('body.'+key+'.'+name,key+' '+name,index)
   }
-  for(const {name,index} of body.keypoints??[])vertex('body.'+name,name,index)
+  for(const {name,index,anchor} of body.keypoints??[]){
+    if(!anchor)vertex('body.'+name,name,index)
+    else{
+      const [i,j,k,a,b,c]=anchor,p=model.positions
+      add('body.'+name,name,[0,1,2].map(q=>1000*(p[3*i+q]*a+p[3*j+q]*b+p[3*k+q]*c)))
+    }
+  }
   for(const {id,label,vertex:index} of body.head?.markers(s.head)??[])vertex('face.'+id,label,index)
   return {measurements,landmarks,space:'posed',unit:'mm',up:'Y'}
 }

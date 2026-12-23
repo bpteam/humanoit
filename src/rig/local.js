@@ -120,17 +120,17 @@ export async function exportVoice(ctx,name,clip){
     const face=voice.sampler(),stand=speechBody.sampler(options)
     return t=>({...stand(t),raw:face(t).raw})
   }}
-  return exportPerformance(ctx,name,clip,fps)
+  return exportPerformance(ctx,name,clip,fps,{speech:true})
 }
 
 // A face-only take uses the same fitted joints without adding a breathing
 // routine. Keep the clip's own clock and always restore the authored pose.
-export async function exportPerformance(ctx,name,clip,fps=clip.fps){
+export async function exportPerformance(ctx,name,clip,fps=clip.fps,{speech=false}={}){
   const state=neutralState(ctx.snapshot()),step=progress(ctx)
   try{
     const m=ctx.fitIdentity(false,state)
     ctx.stage.update(m,{...state.look,shade:'studio'},false)
     return await withBakedHair(ctx,()=>glb(ctx.stage,name,ctx.resolution||2048,
-      {state,motion:{clip,fps},performance:true,multi:true,progress:step}))
+      {state,motion:{clip,fps},performance:true,speech,multi:true,progress:step}))
   }finally{ctx.draw();ctx.repaint()}
 }

@@ -13,7 +13,7 @@ const lerp=([a,b],t)=>a+(b-a)*t
 const bounded=(x,lo,hi)=>Math.max(lo,Math.min(hi,x))
 const pair=r=>r && Number.isFinite(r.lower)&&Number.isFinite(r.upper)?[r.lower,r.upper]:null
 
-function endpoints(c,id,probe){
+function endpoints(c,id,probe,calibrated){
   const fixed=Number.isFinite(c.minInputValue)&&Number.isFinite(c.maxInputValue)
   let min=c.minInputValue,max=c.maxInputValue
   let low=pair(c.minVariableInputRange),high=pair(c.maxVariableInputRange)
@@ -23,7 +23,7 @@ function endpoints(c,id,probe){
     if(!fixed)[min,max]=probe(id)
     low=[min,min];high=[max,max]
   }
-  return {min,max,low,high,metric:c.type!=='Semantic',origin:fixed?'DNA':'global sweep'}
+  return {min,max,low,high,metric:c.type!=='Semantic',origin:calibrated?'Fitted':fixed?'DNA':'global sweep'}
 }
 export function createRanges(data,shape){
   // Missing values are inferred by exercising each *global GUI* channel
@@ -54,7 +54,8 @@ export function createRanges(data,shape){
     }
     return sweep.get(id)
   }
-  const table=data.contours.map((c,id)=>endpoints(c,id,probe))
+  const calibrated=!!data.contours[0]?.anchors
+  const table=data.contours.map((c,id)=>endpoints(c,id,probe,calibrated))
   const index=data.contours.findIndex(c=>c.name.toLowerCase()==='height')
   const controls=Object.entries(bodyGroups).flatMap(([group,ids])=>ids.map(id=>{
     const c=data.contours[id],{min,max,metric,origin}=table[id]

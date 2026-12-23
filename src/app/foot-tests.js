@@ -24,7 +24,7 @@ export function footTestsPanel(ctx){
     if(prior&&ctx.crop==='feet'&&ctx.side===prior.side)ctx.view.restore(prior)
     prior=null
   }
-  const buttons=entries.map(([id,clip])=>{
+  const motions=entries.map(([id,clip])=>{
     const pick=button(clip.label,async()=>{
       if(m.active&&m.id===id){m.play();return}
       if(ctx.crop!=='feet')ctx.focus('feet')
@@ -48,6 +48,13 @@ export function footTestsPanel(ctx){
     pick.dataset.footTest=id
     return pick
   })
+  const arch=button('Arch load',async()=>{
+    try{
+      const {openArchLab}=await import('./arch-lab.js')
+      if(ctx.tab==='Feet'&&panel.isConnected)openArchLab(ctx)
+    }catch(error){ctx.error(error)}
+  },'','chip','Compare the fitted arch at rest and under five test loads')
+  const buttons=[...motions,arch]
   const range=attr(h('input'),{type:'range',min:0,step:1,'aria-label':'Foot test frame'})
   range.oninput=()=>m.seek(Number(range.value)/m.footClip.fps)
   const play=tool('Play','Play foot test',()=>m.play())
@@ -74,7 +81,7 @@ export function footTestsPanel(ctx){
       const {calf,heel,remaining}=force
       balance.textContent='Thigh / calf '+Math.round(calf)+' N · Seat / heel '+Math.round(heel)+' N · Remaining '+Math.round(remaining)+' N'
     }
-    buttons.forEach((pick,i)=>pressed(pick,active&&entries[i][0]===m.id))
+    motions.forEach((pick,i)=>pressed(pick,active&&entries[i][0]===m.id))
     if(!active)return
     const clip=m.footClip
     play.hidden=m.playing||m.loading

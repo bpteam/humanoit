@@ -277,7 +277,10 @@ export function joinRig(base,b,m,settings){
     }
     return true
   }
-  return {root,bones,skeleton,bind,count,map,unique,reused,expression,skin,space,mapping,full,influences,bodyRows,
+  const {parents,fieldOffsets,fieldIds,fieldGains}=face
+  const motionField=fieldOffsets&&{parents,fieldOffsets,fieldIds,fieldGains}
+  return {root,bones,skeleton,bind,count,map,unique,reused,expression,skin,space,mapping,full,influences,bodyRows,motionField,
+    segmentDrivers:b.segmentDrivers,
     get stats(){return {joints:bones.length,body:count,face:map.length,shared:reused.length,trimmed}}}
 }
 function faceParentMatrix(face,i){

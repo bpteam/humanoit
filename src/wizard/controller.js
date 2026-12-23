@@ -208,6 +208,7 @@ export function approveApparel(ctx,shown,event){
       await ensureApprovedOutfit(ctx,state.nodes)
       return apply(event)
     }
+    if(node.id==='head'&&event.type==='acceptDraft')return apply({...event,stamp:await headStamp(ctx)})
     if(!isApparel(node.id))throw Error('Choose a garment or Clothing.')
     if(!node.apparel&&event.type==='approve')return apply(event) // pending pre-evidence review
     return apply(await bindApparel(ctx,state.nodes,event))

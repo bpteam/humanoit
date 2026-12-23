@@ -101,6 +101,7 @@ const node=z.object({
   fitInputs:z.object({editToken:z.uuid().optional(),expectedFile:copyFile.optional(),pins:z.array(z.string()),offsets:z.array(z.string()),pose:z.string(),amount:z.number(),keepPose:z.boolean()}).optional(),
   nextStep:z.object({label:z.string(),action:z.string()}).optional(),
   headFrame,headReviews:z.array(z.object(headVerdict)).optional(),
+  accepted:z.object({revision,preview:imageId,exceptions:z.array(z.string())}).optional(),
   portraitStages:z.array(z.string()).optional(),
   surface:z.object({orbit:orbitSummary.optional(),detail:headDetail.optional(),decision:z.enum(['preview','applied','retained']),reason:summary.optional(),
     samples:z.int(),alignmentRmsMm:z.number(),meanMm:z.number().optional(),p90Mm:z.number().optional(),

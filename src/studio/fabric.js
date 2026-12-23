@@ -1,6 +1,7 @@
 import {animeLightingGLSL,animeGuidePass,animeUniforms,updateAnimeUniforms} from './anime-lighting.js'
 import {packFetch} from '../platform/pack-reader.js'
 import {shinGLSL} from '../epic/shin.js'
+import {calfGLSL} from '../extremities/calf-relief.js'
 import {jewelryShadows} from '../clothing/jewelry-shadow.js'
 import {receiveSoftbox} from './softbox.js'
 import {fetchRuntime} from '../epic/package-reader.js'
@@ -106,10 +107,12 @@ void fabricGrain(vec3 p,out float fibres,out float speck){
 }
 ${baseLayerGLSL}
 ${shinGLSL}
+${calfGLSL}
 uniform float lipBounce,lipShelfShade;
 struct SurfaceInfo {
  MakeupSample paint;
  vec3 motionColorDelta; vec2 motionSlope; float motionMask; float motionInspect;
+ vec2 calf;
  vec3 albedo; vec3 baseColor; CustomChannels mapped; float cavity; float occlusion; float footRecess; vec2 fold; float stocking; float cloth; float seam; float micro; float skinRough; float pores; float oil; float sweat; vec3 pigment; MicroSample relief;
 };
 // The recessed mouth has two islands in the head tile. Work in
@@ -154,6 +157,7 @@ SurfaceInfo surfaceAt(float facing,float nasal) {
  materialInstance(tissue,paint);
  float footRecess;
  footSkin(tissue,p,paint.specular,footRecess);
+ vec2 calf=calfSkin(tissue,p);
  handSkin(tissue,p);
  if(shinDefinition>0.)tissue.relief.slope+=shinSlope(p);
  // The face map here carries no cheek pigment. Carry a warm tissue
@@ -220,6 +224,7 @@ SurfaceInfo surfaceAt(float facing,float nasal) {
  material.mapped=mapped;
  material.occlusion=shade;
  material.footRecess=footRecess;
+ material.calf=calf;
  material.cavity=cavity;
  material.skinRough=tissue.rough;
  material.pores=tissue.height;
@@ -246,6 +251,11 @@ export async function createSurface(body,{studio=false}={}){
     studioClayTint:{value:new T.Color()},studioClayRoughness:{value:.63},
     ...overrides.uniforms,...makeup.uniforms,...complexion.uniforms,...skin.uniforms,skinRenderFlags:{value:new T.Vector2(1,1)},
     shinDefinition:{value:0},
+    calfForce:{value:[new T.Vector4(0,0,0,0),new T.Vector4(0,0,0,0)]},
+    calfFit:{value:[new T.Vector4(0,0,0,0),new T.Vector4(0,0,0,0)]},
+    calfSurface:{value:[new T.Vector4(0,0,0,0),new T.Vector4(0,0,0,0)]},
+    calfContours:{value:[new T.Vector3(),new T.Vector3()]},
+    calfTravel:{value:[new T.Vector3(),new T.Vector3()]},
     ankleGain:{value:new T.Vector2()},
     dorsalLeft:{value:new T.Vector4(0,0,0,0)},dorsalRight:{value:new T.Vector4(0,0,0,0)},
     crestLeft:{value:new T.Vector4(0,0,0,0)},crestRight:{value:new T.Vector4(0,0,0,0)},
@@ -417,6 +427,7 @@ export async function createSurface(body,{studio=false}={}){
       vec3 bx=cross(dy,normal),by=cross(normal,dx);
       float det=dot(dx,bx);
       float bump=.00042*surface.seam+.000065*surface.micro+.000105*skinExposure*surface.pores;
+      bump+=skinExposure*surface.calf.x;
       vec3 slope=skinExposure*surface.relief.slope;
       vec2 grad=vec2(dot(slope,dFdx(vForm)),dot(slope,dFdy(vForm)));
       float strain=lipSlopeGain(vForm,dx,dy);
@@ -432,8 +443,9 @@ export async function createSurface(body,{studio=false}={}){
         skinFilmWidth=mix(skinFilmWidth,min(.30,skinFilmWidth),jointGloss);
       }
       // Resolve the broader ridges in diffuse lighting as well as in the
-      // oil highlight. Keep this local to exposed dorsal skin.
+      // oil highlight. Keep this local to exposed skin.
       float dorsal=skinExposure*smoothstep(.02,.6,max(vFootRelief.x,vFootVein.w*vFootStyle.z));
+      dorsal=max(dorsal,skinExposure*surface.calf.y);
       if(shinDefinition>0.)dorsal=max(dorsal,1.27*skinExposure*shinMask(vForm)*smoothstep(0.,.6,shinDefinition));
       if(dorsal>0.){
         float response=.62-.09*smoothstep(.02,.6,-vFootVein.w);

@@ -1,12 +1,14 @@
 // A material frame shared by the surface response and the optional inspector.
 // t = 0 at the ankle, 1 at the knee. x points out of the body, z towards the
 // toes. Do not use world height to locate the calf on a posed character.
+import {applyCalfVolume} from '../dynamics/moving-calf.js'
 import {Quaternion,Vector3} from 'three'
 import {smooth,clamp,normals} from '../math/mesh.js'
 import {bindHeel} from './lower-leg-heel.js'
-import {calfStiffness,lowerLegControls} from './foot-response.js'
+import {calfStiffness,calfTransmission,legValue as value,lowerLegControls} from './foot-response.js'
 import {paths,profile,surfaceModes,calfShape,calfLayout} from './lower-leg-contours.js'
-import {calfStep} from './lower-leg-motion.js'
+import {calfStep,loadedCalf} from './lower-leg-motion.js'
+import {bindCalfLoad,bindStance} from '../dynamics/calf-load.js'
 import {calfFibres} from './calf-fibres.js'
 import {kneeFold} from './knee-fold.js'
 
@@ -15,6 +17,20 @@ const unit=x=>clamp(x,0,1)
 const sides=['left','right']
 const cache=new WeakMap()
 const stations=24
+
+// The generic lag is for regions with no local acceleration response.
+// Leave it in the fade band and on the unselected side.
+export function movingCalfMask(body,rest,digits){
+  let mask
+  for(const [i,side] of sides.entries()){
+    const gain=.01*value(digits,side,'calfResponse')
+    const leg=gain&&lowerLeg(body,rest,i)
+    if(!leg)continue
+    mask??=new Float32Array(body.anchor.length/3)
+    for(const {k,fade} of leg.points)mask[k/3]=gain*leg.transmission*fade
+  }
+  return mask
+}
 
 function axes({joints,rotations},ids,sign,bind){
   const ankle=at(joints,ids.foot),knee=at(joints,ids.calf)
@@ -175,16 +191,21 @@ function bindLeg(body,rest,index){
     const a=u/r,b=w/r
     const edge=smooth(.085,.24,t)*smooth(.94,.8,t)*smooth(.153,.2,anchor[k+1])
     const size=edge*Math.min(rx,rz)
-    const weights=surfaceModes(t,a,b,layout).map(x=>x*size)
+    const {staticModes,activeModes}=surfaceModes(t,a,b,layout)
+    const weights=staticModes.map(x=>x*size)
     const height=(t-.38)/.24
     const belly=smooth(.22,-.7,b)*smooth(.24,.54,t)*smooth(.933,.724,t)
     const cover=padded?v.fromArray(rest.positions,k).sub(pad.fromArray(p,k)):null
-    points.push({k,t,a,b,weights,belly,flux:0,fill:size*belly*.03,
+    points.push({k,t,a,b,weights,activeModes,size,edge,belly,flux:0,fill:size*belly*.03,
       padX:cover?.dot(out),padZ:cover?.dot(front),
       balance:size*smooth(.82,-.18,b)*(.26+.74*Math.exp(-height*height))})
   }
   // Subtract each mode's first-order volume change in the character's
   // actual mesh, not by vertex count (ankle samples are much denser).
+  for(const pt of points){
+    pt.fade=smooth(.085,.24,pt.t)*smooth(.94,.8,pt.t)*smooth(.153,.2,anchor[pt.k+1])
+    pt.nx=pt.ny=pt.nz=0
+  }
   const fields=new Map(points.map(pt=>[pt.k,pt]))
   if(!points.length)return
   const sum=points[0].weights.map(()=>0)
@@ -195,11 +216,19 @@ function bindLeg(body,rest,index){
     if(!fields.has(a)&&!fields.has(b)&&!fields.has(c))continue
     v.fromArray(p,a)
     n.crossVectors(d.fromArray(p,b).sub(v),e.fromArray(p,c).sub(v))
-    const nx=n.dot(out),nz=n.dot(front)
+    const x=n.dot(out),z=n.dot(front)
+    // Contours are fitted on the core. Surface sliding and passive
+    // volume balance use the normal of the actual outer skin instead.
+    if(padded){
+      v.fromArray(rest.positions,a)
+      n.crossVectors(d.fromArray(rest.positions,b).sub(v),e.fromArray(rest.positions,c).sub(v))
+    }
+    const nx=padded?n.dot(out):x,ny=n.dot(up),nz=padded?n.dot(front):z
     for(const k of [a,b,c]){
       const pt=fields.get(k)
       if(!pt)continue
-      const weight=nx*pt.a+nz*pt.b
+      const weight=x*pt.a+z*pt.b
+      pt.nx+=nx;pt.ny+=ny;pt.nz+=nz
       pt.flux+=weight
       area+=weight*pt.balance
       for(let j=0;j<sum.length;j++)sum[j]+=weight*pt.weights[j]
@@ -250,7 +279,7 @@ function bindLeg(body,rest,index){
     return {space,drive,delta,support,load,impact:Number.isFinite(impact)?unit(impact):0}
   }
   const fibres=calfFibres(section,length,points,area,layout)
-  const transmission=1-.66*(rest.calfPadding?.[index]??0)
+  const transmission=calfTransmission(rest,index)
   function skinLift(frame,digits,indices,values){
     const gain=.01*value(digits,sides[index],'calfResponse')*transmission
     const state=frame.calfMotion?.[index]
@@ -320,10 +349,6 @@ export function lowerLeg(body,rest,index){
   return fit.legs[index]
 }
 
-function value(digits,side,id){
-  const gain=digits?.[side]?.[id]??digits?.[id]
-  return Number.isFinite(gain)?clamp(gain,0,100):0
-}
 function active(digits,side){
   return lowerLegControls.some(({id})=>value(digits,side,id))
 }
@@ -384,6 +409,10 @@ export function applyLowerLeg(body,rest,frame,digits,loads,pressure,motion){
     if(!active(digits,side)||!rest?.joints||frame.positions===rest.positions)continue
     const leg=lowerLeg(body,rest,i)
     if(!leg)continue
+    if(!loads&&Number.isFinite(motion?.time)&&value(digits,side,'calfResponse')){
+      leg.stance??=bindStance(body)
+      loads=leg.stance(frame)
+    }
     const sample=leg.sample(frame,loads,pressure)
     const {space:{out,front,up}}=sample
     const gain=id=>scale*.01*value(digits,side,id)
@@ -392,15 +421,24 @@ export function applyLowerLeg(body,rest,frame,digits,loads,pressure,motion){
     if(motion?.undo)state=frame.calfMotion?.[i]
     else if(response&&Number.isFinite(motion?.time)){
       const previous=motion.previous?.[i]
-      state=motion.replay&&previous?previous:calfStep(previous,motion.time,sample,motion.settings,calfStiffness(digits,side))
+      if(motion.replay&&previous)state=previous
+      else{
+        leg.solveLoad??=bindCalfLoad(body,rest,leg)
+        const stiffness=calfStiffness(digits,side)
+        const step=calfStep(previous,motion.time,sample,motion.settings,stiffness)
+        const load=leg.solveLoad(frame,sample,pressure??frame.dynamics?.pressure??frame.footPressure,motion,previous)
+        state=loadedCalf(step,load,previous,sample.space,leg.basis,motion.settings,stiffness)
+        state.drive.response=response
+      }
       states??=[]
       states[i]=state
     }
-    const drive=state?.drive??sample.drive
+    // The moving field already includes acceleration in all three axes.
+    const moving=state&&(motion.settings?.calfVolume||state.drive.solid0!=null)
+    const drive=moving?{...state.drive,out:0,front:0}:state?.drive??sample.drive
     const travel=response*(state?.glide??0),volume=response*(state?.fullness??0)
     if(response)leg.fibres.push(drive,state?.glide??0)
-    const mix=['anterior','lateral','achilles'].map(k=>response*drive[k])
-    for(const key of ['calfDefinition','shinMuscles','achillesTransition'])mix.push(gain(key)*leg.transmission)
+    const mix=['calfDefinition','shinMuscles','achillesTransition'].map(key=>gain(key)*leg.transmission)
     const p=frame.positions
     for(const {k,a,b,weights:w,belly,fill,lift} of leg.points){
       let r=volume*fill+response*lift
@@ -408,6 +446,11 @@ export function applyLowerLeg(body,rest,frame,digits,loads,pressure,motion){
       p[k]+=r*(out.x*a+front.x*b)+travel*belly*up.x
       p[k+1]+=r*(out.y*a+front.y*b)+travel*belly*up.y
       p[k+2]+=r*(out.z*a+front.z*b)+travel*belly*up.z
+    }
+    // Resolve the same material state on playback, replay and IK undo.
+    if(response&&moving){
+      applyCalfVolume(leg,state,sample.space,p,motion,i,response,
+        rest.calfPadding?.[i]??0,calfStiffness(digits,side))
     }
   }
   return states

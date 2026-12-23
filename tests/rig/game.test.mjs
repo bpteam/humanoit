@@ -127,3 +127,17 @@ test('every bone naming choice writes unique names into the exported GLB',async 
     if(id==='mixamo')assert.ok(names.every(name=>/^mixamorig:[A-Z]/.test(name)))
   }
 })
+
+test('a reduced skeleton keeps twist weights from segment-local skin responses',()=>{
+  const {out,rig,skin}=fixture({twists:true})
+  const segment=rig.bones.find(b=>b.name==='upperarm_l')
+  const driver=rig.bones.find(b=>b.name==='upperarm_twist_01_l')
+  const leaf=new Bone()
+  segment.add(leaf)
+  const id=rig.bones.push(leaf)-1
+  rig.segmentDrivers={[id]:rig.bones.indexOf(driver)}
+  skin.attributes.skinIndex.array.fill(id)
+  reduceGameRig(out,rig,{profile:'ue5',preserveTwists:true})
+  assert.equal(rig.skeleton.bones[skin.attributes.skinIndex.array[0]],driver)
+  assert.deepEqual([...skin.attributes.skinWeight.array],[1,0,0,0])
+})

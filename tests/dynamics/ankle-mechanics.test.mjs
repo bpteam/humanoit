@@ -35,6 +35,26 @@ test('inverse dynamics includes the load arm, gravity and COM acceleration, with
   near(state(3,moving).ankleLoad.y,f.ankleLoad.y)
 })
 
+test('turning the foot does not turn a constant world velocity into an acceleration',()=>{
+  const links=segments(70,.14,.4)
+  function turn(speed){
+    let state
+    for(const t of [0,.02,.04]){
+      const c=Math.cos(5*t),s=Math.sin(5*t),x=2+speed*t
+      state=legBalance(links,{time:t,forward:(x,z)=>c*x+s*z,
+        ankle:[x,.08,0],knee:[x,.48,0],ball:[x+.14*c,.04,.14*s]},state)
+    }
+    return state
+  }
+  // Same pivot with and without a constant translation. The turning
+  // forefoot still supplies its own centripetal acceleration.
+  const fixed=turn(0),moving=turn(2)
+  near(moving.proximal.x,0)
+  assert.ok(Math.abs(moving.distal.x)>1)
+  near(moving.distal.x,fixed.distal.x)
+  near(moving.ankleLoad.moment,fixed.ankleLoad.moment)
+})
+
 test('series forces equilibrate the ankle; co-contraction can change tendon loads at the same net moment',()=>{
   const units=ankleUnits(.4)
   const at=brace=>solveAnkle(units,{moment:40,angle:.09,knee:.11,brace})

@@ -42,6 +42,40 @@ export function seatedCrease(body){
   }
 }
 
+// A deep swing can close the back of the knee even without any support
+// load. Locate the two opposing rims in the *current* joint bisector.
+// A narrow ordered strip connects them; the ramp goes to zero on the
+// sides before reaching the kneecap. Do not iron out a crease that is
+// still open, or apply this on top of the heel-sit contact solver.
+function closeFold(p,patch,n,length,gain){
+  let lower=-Infinity,upper=Infinity
+  for(const {i,t,contact} of patch){
+    if(contact<.8)continue
+    const d=p[i]*n.x+p[i+1]*n.y+p[i+2]*n.z
+    if(t<-.065)lower=Math.max(lower,d)
+    if(t>.14)upper=Math.min(upper,d)
+  }
+  if(!Number.isFinite(upper-lower))return
+  const amount=gain*smooth(.024,.003,(upper-lower)/length)
+  if(!amount)return
+  // Bias the interface towards the smaller calf so the thicker upper
+  // leg takes more of the indentation. Preserve material order through
+  // the turn; open onto the two faces with a rounded positive part.
+  const mid=(upper+2*lower)/3
+  for(const {i,t,contact} of patch){
+    if(!contact)continue
+    const d=p[i]*n.x+p[i+1]*n.y+p[i+2]*n.z-mid
+    const u=t-.068,side=Math.sign(u)
+    const margin=.017*length*Math.abs(u)
+    const gap=side*d-margin
+    const open=.5*(gap+Math.hypot(gap,.005*length))*smooth(.065,.18,Math.abs(u))
+    const shift=amount*contact*(side*(margin+open)-d)
+    p[i]+=n.x*shift
+    p[i+1]+=n.y*shift
+    p[i+2]+=n.z*shift
+  }
+}
+
 // The back of the knee is ONE continuous patch. Pushing its upper and
 // lower triangles apart independently folds the shared rim back through
 // itself. Fair just its one-rings, then let the skin slide a short way
@@ -64,17 +98,19 @@ export function kneeFold(body,rest,leg,index){
     if(Math.abs(v.x)>.26*length)continue
     const t=v.dot(up)/length
     const w=smooth(-.185,-.02,t)*smooth(.25,.10,t)*smooth(.025,-.07,v.z/length)
-    if(!w)continue
+    const contact=smooth(-.42,-.205,t)*smooth(.48,.27,t)*smooth(-.05,-.123,v.dot(leg.basis.front)/length)
+      *smooth(.124,.057,Math.abs(v.dot(leg.basis.out))/length)
+    if(!w&&!contact)continue
     // The posterior crease sits just proximal to the joint pivot.
     const slide=.01*length*w*Math.tanh(19*(t-.042))
-    nodes.set(i/3,{i,w,slide,links:[],next:new Vector3()})
+    nodes.set(i/3,{i,w,t,contact,slide,links:[],next:new Vector3()})
   }
   const patch=oneRings(body,nodes)
   return (frame,gain)=>{
     const n=bisect(frame.joints)
     // The bisector has length 2 cos(bend/2). Fade in before a right
     // angle and use the current leg, not a fixed world-up separator.
-    const amount=gain*smooth(1.76,1.43,n.length())
+    const span=n.length(),amount=gain*smooth(1.76,1.43,span)
     if(!amount||!patch.length)return
     n.normalize()
     const p=frame.positions
@@ -84,9 +120,10 @@ export function kneeFold(body,rest,leg,index){
       for(let d=0;d<3;d++)delta[4*j+1+d]=p[i+d]
     }
     fair(p,patch,6+Math.round(4*(rest.calfPadding?.[index]??0)),.84*amount)
-    for(const [j,{i,next,slide}] of patch.entries()){
-      next.addScaledVector(n,amount*slide).toArray(p,i)
-      if(delta)for(let d=0;d<3;d++)delta[4*j+1+d]-=p[i+d]
+    for(const {i,next,slide} of patch)next.addScaledVector(n,amount*slide).toArray(p,i)
+    if(!frame.kneel&&span<1.43)closeFold(p,patch,n,length,amount*smooth(1.43,1.21,span))
+    if(delta)for(const [j,{i}] of patch.entries()){
+      for(let d=0;d<3;d++)delta[4*j+1+d]-=p[i+d]
     }
     return delta
   }

@@ -32,7 +32,11 @@ export function groomMismatch(look,body){
   const recipe=look.fiberRecipe
   if(look.faceFidelity!==true||!recipe)return ''
   if(recipe.version!==version)return 'This groom uses a different recipe version.'
-  if(recipe.topology!==groomTopology(body))return 'This groom was made on a different face mesh.'
+  const current=groomTopology(body)
+  // The Petite rebuild preserves every oriented face. Strokes and photo
+  // fields are spatial, so they still apply when follicle IDs change.
+  const rebuilt=recipe.topology==='welded-48004-a981589c'&&current==='welded-48004-5fb2645c'
+  if(recipe.topology!==current&&!rebuilt)return 'This groom was made on a different face mesh.'
   return ''
 }
 

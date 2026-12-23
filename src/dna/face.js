@@ -1,3 +1,5 @@
+import {faceTranslations} from './face-bind.js'
+import {migrateFaceParts} from '../head/eye-migration.js'
 import {readRuntime} from '../epic/package-reader.js'
 // Local face DNA 2.5. Export neutral identity plus the complete
 // native control rig. No pose, expression or body alignment is baked in.
@@ -82,7 +84,7 @@ async function resolveState(rig,head,desc,snapshot,layers,t){
   const r=new Reader(bytes)
   const base=Object.fromEntries(snapshotFields.map((key,i)=>[key,r.xyz(counts[i],1000)]))
   r.done()
-  rig.registerNeutral(expected,base)
+  rig.registerNeutral(expected,await migrateFaceParts(rig,base))
   remember(rig,expected,base,encoded===undefined?layers:null,t)
   return head
 }
@@ -162,15 +164,7 @@ function geometry(t,fit){
   return w.result()
 }
 function definition(t,fit){
-  const p=new Float32Array(3*bones)
-  requireDNA(fit.bindLocal.length===9*bones,'Expected 870 neutral face joints.')
-  for(let i=0;i<bones;i++){
-    requireDNA(!i||t.parents[i]===fit.parents[i],'The face hierarchy is incompatible.')
-    for(let j=0;j<3;j++){
-      p[i*3+j]=fit.bindLocal[i*9+j]
-      requireDNA(Math.abs(fit.bindLocal[i*9+3+j]-t.rotation[i*3+j])<.0001,'Unexpected neutral face rotation.')
-    }
-  }
+  const p=faceTranslations(t,fit)
   checkFit(p,bones,'Face joint translation')
   const w=new Writer(t.definition.length+6*(bones*4+4))
   w.raw(t.definition);w.xyz(p);w.xyz(t.rotation)
@@ -249,8 +243,16 @@ export async function faceMetadata(rig,state,source,layers){
   else metadata.clear()
   return metadata
 }
-function fits(fit,snapshot){
+function fits(fit,snapshot,rig){
   for(const key of snapshotFields){
+    // Older files embed the previous template. Verify its two moving
+    // jaw frames after conversion, allowing 0.05 mm for the refit.
+    if(key==='teeth'&&rig.migrateDental){
+      const placed=snapshot.teeth
+      for(const id of rig.dentalPins)for(let i=3*id;i<3*id+3;i++)
+        if(!(Math.abs(fit.teeth[i]-placed[i])<.005))return false
+      continue
+    }
     const x=fit[key],y=snapshot[key],limit=key==='joints'?.002:.00004
     if(x?.length!==y.length)return false
     for(let i=0;i<x.length;i++)if(!(Math.abs(x[i]-y[i])<limit))return false
@@ -266,7 +268,7 @@ export async function restoreFaceMetadata(desc,layers,rig,snapshot,t){
     const actual=await Promise.all(['geom','defn'].map(k=>hash(layers.get(k).payload)))
     if(!actual.every((h,i)=>h===hashes?.[i]))return null
     const resolved=await resolveState(rig,head,desc,snapshot,layers,t)
-    return resolved&&fits(rig.neutral(resolved),snapshot)?resolved:null
+    return resolved&&fits(rig.neutral(resolved),await migrateFaceParts(rig,snapshot),rig)?resolved:null
   }catch{return null}
 }
 async function faceTask(task){
@@ -316,7 +318,8 @@ export async function importFaceDNA(b,file,{headOptions,inspect=false}={}){
       if(!head&&rig.registerNeutral){
         const digest=await hash(bytes)
         requireDNA(digest,'Open Humanoit on localhost or HTTPS to register an imported face.')
-        identity=rig.registerNeutral('dna:'+digest,snapshot)
+        const fit=await migrateFaceParts(rig,snapshot)
+        identity=rig.registerNeutral('dna:'+digest,fit)
         remember(rig,identity,snapshot,layers,t)
         head={preset:identity}
       }

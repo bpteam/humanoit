@@ -354,7 +354,7 @@ export function NodeCard({node,state,imageUrl,act,busy,downloadScan,phase=nodePh
   const preview=fitting&&!reviewingFit&&outputs['fit-preview']
   const sheet=preview||fitting&&outputs['review-sheet']
   const apparel=isApparel(id)
-  const draft=apparel&&preview
+  const draft=(apparel||id==='head')&&preview
   const accepted=phase==='acceptedDraft'
   const review=status==='review'&&active&&!fitting
   const reviewPreviews=review&&id==='previews'
@@ -462,7 +462,9 @@ export function NodeCard({node,state,imageUrl,act,busy,downloadScan,phase=nodePh
                 {comparison}
               </ApparelReview>:comparison}
               {(id==='result'||id==='assembly')&&state.nodes.clothing.apparel?.draft&&
-                <DraftExceptions apparel={state.nodes.clothing.apparel}/>}
+                <DraftExceptions exceptions={state.nodes.clothing.apparel.exceptions}/>}
+              {['head','assembly','result'].includes(id)&&state.nodes.head.accepted&&
+                <DraftExceptions title="face" exceptions={state.nodes.head.accepted.exceptions}/>}
               {sheet?(step||slots.length>0||id==='hair'||node.scanId)&&<details className="hw-assets">
                 <summary><ChevronRight size={14}/>Details{slots.length>0&&' and images'}</summary>
                 {details}

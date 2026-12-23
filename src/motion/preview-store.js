@@ -30,6 +30,7 @@ export async function previewBodyKey({body,model,state,items=[],cuff,template,ba
     model.stature,model.samples,bodyVersion??bakeVersion]
   const arrays=[body.triangles,surface(model.restPositions),model.restJoints,model.restRotations,surface(model.positions),
     model.rotations,model.joints]
+  if(body.edgeRotations)arrays.push(body.edgeRotations)
   if(!separate)arrays.push(model.head.anchor,model.head.raw)
   const hashes=await Promise.all(arrays.map(a=>a&&digest(a)))
   return digest(encoder.encode(JSON.stringify([signature,hashes],stable)))

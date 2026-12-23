@@ -6,6 +6,7 @@ import {tx} from './project-library.js'
 import {athleticKey} from '../epic/definition.js'
 export {listProjects} from './project-library.js'
 import {voiceSlot,checkVoice} from '../motion/voice.js'
+import {dnaAttachment} from '../character/identity-format.js'
 import {performanceSlot,checkPerformance} from '../motion/performance-take.js'
 import {restProfile} from '../extremities/rest-profile.js'
 import {checkedFootDetail} from '../extremities/foot-detail.js'
@@ -26,7 +27,7 @@ import {checkedSides,validatePupilResponse} from '../portrait/eye-settings.js'
 import {namedFeatures,dentalSettings,lashSettings} from '../portrait/head-properties.js'
 import {unpackFaceMap} from '../skin/face-map.js'
 import {libraryId} from '../skin/parameters.js'
-import {checkPartOffsets} from '../head/part-offsets.js'
+import {checkPartOffsets,migratePartOffsets} from '../head/part-offsets.js'
 import {checkPerformanceValues,readFidelity} from '../portrait/fidelity-file.js'
 import {normalizePosed,posedSlots,posedDefaults,validatePoseCharts} from '../skin/posed-settings.js'
 import {validateLipLook} from '../lips/map.js'
@@ -613,10 +614,7 @@ export async function projectFiles(s){
   return files
 }
 export function assemblyIncludesProject(s){
-  return ['body','face'].every(slot=>{
-    const source=s.attachments?.[slot]
-    return !source||source.format==='creator-'+slot||(slot==='face'&&source.format==='humanoit-face-fit')
-  })
+  return !['body','face'].some(slot=>dnaAttachment(slot,s.attachments?.[slot]))
 }
 
 // An imported identity cannot be reopened faithfully without its source.
@@ -657,6 +655,7 @@ export async function bundle(s,thumbnail){
 const migrations=new WeakSet()
 export const needsPrivateCopy=state=>migrations.has(state)
 async function prepareOlderProject(state,files,changed){
+  if(import.meta.env?.HUMANOIT_PROFILE_ONLY&&await migratePartOffsets(state.head))changed=true
   const paint=textureSlots.some(k=>state.attachments[k]&&!state.attachments[k].chart)
   if(state.attachments.body||state.attachments.face||paint){
     const {prepareMigration}=await import('../character/project-migration.js')

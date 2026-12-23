@@ -12,6 +12,7 @@ import {pref,setPref,preference as readPreference} from './preferences.js'
 import {sequenceControls,wantsSequences,motionWorkflow} from './sequence-panel.js'
 import {readMotion} from '../motion/external.js'
 import {bakeMotion,solveContacts} from '../dynamics/bake.js'
+import {characterNotice} from '../character/export-source.js'
 import {openBake} from '../dynamics/cache.js'
 import {download,slug,readFile,row,div,span,tool,button,select,choose,toggle,attr,pressed,h,info,clamp,icon} from './ui.js'
 import {voiceLibrary} from './voice-panel.js'
@@ -506,7 +507,8 @@ export function motionPlayback(ctx){
         decoded.sample(0);decoded.sample(decoded.length)
         baked='Local'+(++serial)
         clips[baked]={...decoded,baked:true,bytes,label:label(key)+' · baked'}
-        download(bytes,slug(ctx.s.name+' '+label(key))+'.uhmotion')
+        const notice=characterNotice(ctx.runtime.root,ctx.s,'motion')
+        await download(bytes,slug(ctx.s.name+' '+label(key))+'.uhmotion','application/octet-stream',{covered:!!notice,kind:notice})
       })
       if(baked){
         ctx.switchSub('Library')

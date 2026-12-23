@@ -117,9 +117,24 @@ test('export disclosures describe the selected format and never interpolate proj
   }})
   t.after(()=>{if(old)Object.defineProperty(globalThis,'document',old);else delete globalThis.document})
   const ask=createExportConsent()
-  for(const [key,expected] of [['obj',/OBJ.*topology/],['game',/reduced skeleton/],['maps',/textures/],['<img src=x>',/Character exports/]]){
+  for(const [key,expected] of [
+    ['obj',/OBJ.*fitted shape.*topology/],['glb',/GLB.*fitted shape.*topology.*rig data/],
+    ['animation',/animation GLB.*fitted character.*topology/],['bodyState',/your shape settings.*skeleton/],
+    ['game',/reduced skeleton/],['maps',/textures/],['<img src=x>',/Character exports/]
+  ]){
     assert.equal(await ask(key),false)
     assert.match(prompts.at(-1),expected)
     assert.doesNotMatch(prompts.at(-1),/<img/)
+  }
+  const fitted=createExportConsent(true)
+  for(const kind of ['obj','templates','animation','glb','game','bodyState','faceState','assembly','faceCurves','maps']){
+    assert.equal(await fitted(kind),false)
+    assert.match(prompts.at(-1),/Unreal-Engine.txt/)
+    assert.doesNotMatch(prompts.at(-1),/contain Epic geometry and UVs|rig data from that template/)
+    if(kind==='templates')assert.match(prompts.at(-1),/fitted mesh and UVs/)
+    if(['obj','templates','animation','glb','assembly'].includes(kind)){
+      assert.match(prompts.at(-1),/Most mesh connections.*Epic’s character template/)
+      assert.doesNotMatch(prompts.at(-1),/topology matches|connections match/)
+    }
   }
 })

@@ -8,13 +8,14 @@ import {isRigged} from '../rig/schema.js'
 import {$,all,div,h,span,attr,icon,button,tool,select,info,titleRow,download,slug,readFile} from './ui.js'
 import {engines,faceSettings} from './models.js'
 import {stateFor} from './runtime.js'
-import {sharedKey,draftKey,parseFace,applyFace,faceDocument,faceJSON} from '../precision/document.js'
+import {sharedKey,draftKey,openFaceDocument,applyFace,faceDocument,faceJSON} from '../precision/document.js'
 
 import {presetChoices} from './preset-parts.js'
 import {preference,setPref} from './preferences.js'
 import {boneNames} from '../rig/bone-names.js'
 const profileOnly=import.meta.env?.HUMANOIT_PROFILE_ONLY
 import {hasConversion} from '../character/compatibility.js'
+import {nativeTemplates,templateFittingRecord} from '../character/components.js'
 let popup
 export function dismiss(){
   if(popup){popup.remove();popup=null}
@@ -90,7 +91,8 @@ export function bindDialogs(ctx){
     if(file.size>256e6)return ctx.notify('Choose a file under 256 MB',true)
     if(/\.obj$/i.test(file.name)){
       if(!profileOnly)return ctx.conformMesh(file)
-      if(hasConversion('layout-combined')&&file.size<=128e6){
+      const record=templateFittingRecord(ctx.runtime.root)
+      if((!record||hasConversion(record))&&file.size<=128e6){
         const [{readGeometry},{inferSlot}]=await Promise.all([import('../conform/geometry.js'),import('../conform/apply.js')])
         let slot
         try{slot=await inferSlot(await readGeometry(file),file.name)}catch{/* Freeform mesh. */}
@@ -109,9 +111,10 @@ export function bindDialogs(ctx){
     return module.customDialog(ctx,modal,file,example,variant)
   }
   ctx.conformMesh=async file=>{
-    if(profileOnly){
+    const record=templateFittingRecord(ctx.runtime.root)
+    if(profileOnly&&record){
       const {inventory}=await import('../character/compatibility.js')
-      if(!(await inventory())['layout-combined'])return ctx.notify('Set up template migration in Settings → Packages.')
+      if(!(await inventory())[record])return ctx.notify('Set up template fitting in Settings → Packages.')
     }
     const {conformDialog}=await import('./conform-dialog.js')
     return conformDialog(ctx,modal,file)
@@ -171,7 +174,7 @@ export function bindDialogs(ctx){
   ctx.importPrecision=async json=>{
     if(ctx.s.engine!=='epic')throw Error('Open a MetaHuman body first.')
     await ctx.body.head.enableCreator()
-    const doc=parseFace(json,ctx.body.head)
+    const doc=await openFaceDocument(json,ctx.body.head)
     const state=ctx.snapshot()
     applyFace(state,doc);state.head={...faceSettings(),...state.head}
     delete state.attachments.face
@@ -248,11 +251,11 @@ export function bindDialogs(ctx){
       save('Face state',profileOnly&&!hasConversion('normals')?'Editable face settings and sculpt detail · .face.json':'Regions, sculpt detail and landmarks · .face','ScanFace',send('faceState'))
       main.append(info('Use Import to apply either file to the current character. The other part stays in place.'))
       main.append(titleRow('Assembly'))
-      if(profileOnly&&!hasConversion('layout-combined')){
+      if(profileOnly&&!nativeTemplates&&!hasConversion('layout-combined')){
         const templates=action('Template meshes','Legacy template export is unavailable here. Use Surface model for a posed OBJ.','Scan',null)
         templates.disabled=true
         main.append(templates)
-      }else save('Template meshes','Six neutral OBJ parts with original faces and UVs','Scan',send('templates'))
+      }else save('Template meshes','Six neutral OBJ parts with matching UVs','Scan',send('templates'))
       const included=profileOnly&&!hasConversion('normals')?'GLB, body state, editable face JSON and measurements':'GLB, body and face states and measurements'
       save('Local assembly',included+(assemblyIncludesProject(ctx.s)?
         '. Includes the editable project.':'. Save the project separately to keep imported sources.'),

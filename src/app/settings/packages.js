@@ -1,4 +1,5 @@
 import {loopback,hasConversion} from '../../character/compatibility.js'
+import {nativeTemplates,templateFittingRecord} from '../../character/components.js'
 import {directLibrary} from '../../platform/library-cache.js'
 import {contentLibrary} from './content.js'
 import {libraryRoute} from '../../../services/content-catalog.mjs'
@@ -9,7 +10,7 @@ import {currentCompanion} from '../../platform/companion.js'
 import {hairSetup} from '../../hair-studio/setup.js'
 import {attr,button,div,h,info,span} from '../ui.js'
 
-export function packagesPage(){
+export function packagesPage(ctx){
   const lifetime=new AbortController(),{signal}=lifetime
   const status=attr(info(''),{role:'status'})
   const hair=hairSetup(signal)
@@ -26,7 +27,7 @@ export function packagesPage(){
     },'Download','secondary')
     const content=div('package-list',
       info('Character files, library items, photo landmarks and anatomy download on demand and are cached in this browser.'),
-      library.element,loopback?migrationStatus():null,
+      library.element,loopback?migrationStatus(ctx?.runtime?.root):null,
       web&&[h('h3','package-section','Lower leg anatomy'),
         div('setting-row',info('Feet → Calf uses the browser library first. If unavailable, you can install a local copy with Companion.'),atlas),status],
       h('h3','package-section','Native jobs'),
@@ -89,11 +90,10 @@ export function packagesPage(){
     aliases:'install local assets models MetaHuman hair SAFE-Hair face pose MediaPipe stockings skin momentum clothing footsie feet standing anatomy textiles jewelry accessories rings anklets'}
 }
 
-function migrationStatus(){
+function migrationStatus(body){
   const groups=[
-    ['Skin detail',Array.from({length:9},(_,i)=>'native-relief-'+i)],
     ['Face records',['normals']],
-    ['Template fitting',['samples','layout-combined','passes']],
+    ...(templateFittingRecord(body)?[['Template fitting',nativeTemplates?['samples','passes']:['samples','layout-combined','passes']]]:[]),
     ['Momentum',['body/momentum.fmr','studio/momentum.skin','studio/momentum.ao'].map(k=>'Addons/'+k)],
     ['Stockings',['contact.txt','stocking-folds.png','stocking-weave.png','stocking-tears.bin'].map(k=>'Addons/stockings/'+k)],
     ['After Hours','canvas crepe denim flannel fleece jersey leather wool woven'.split(' ').map(k=>'Addons/textiles/'+k+'.png')]

@@ -174,6 +174,12 @@ export function controlCatalog(ctx,changes=[]){
   }
   if(s.engine==='epic'){
     const poseLocked=!!(locked||ctx.motion?.active||ctx.motion?.dynamic||ctx.motion?.loading||ctx.motion?.baking||ctx.supports?.size||s.poseOffsets)
+    // Base stance only. Joint rotations stay, so a fitted T keeps its corrections.
+    add('pose','Stance',{id:'t',label:'Full-strength T stance (0 returns to relaxed)',min:0,max:1},
+      +(s.pose==='t'&&(s.amount??100)===100),v=>{
+        s.pose=v?'t':'relaxed'
+        s.amount=100
+      },poseLocked)
     for(const side of ['l','r'])for(const part of ['clavicle','upperarm','lowerarm','hand','thigh','calf','foot']){
       const joint=part+'_'+side
       const limb=['thigh','calf','foot'].includes(part)?'Leg':'Arm'

@@ -1,6 +1,7 @@
 // Fitted world-space FK with all the sparse skin weights intact.
 import {Matrix4,Quaternion,Vector3} from 'three'
 import {skinForShape} from './skin.js'
+import {segmentMotion} from './segment-motion.js'
 export {loadPoseSkin} from './skin.js'
 import {configure,poseIds} from './poses.js'
 import {createCorrectives} from './correctives.js'
@@ -9,7 +10,7 @@ import {createClearance} from './clearance.js'
 export {poseIds}
 
 export function createPoser(data,corrections){
-  const {jointNames,parents}=data
+  const {jointNames,parents,segmentDrivers}=data
   const updateSkin=skinForShape(data)
   const count=jointNames.length
   const result={
@@ -24,25 +25,28 @@ export function createPoser(data,corrections){
   const parent=new Quaternion(),d=new Float64Array(9*count),t=new Vector3(),r=new Quaternion(),s=new Vector3(),inv=new Matrix4()
   const angles=configure(data),correct=createCorrectives(corrections)
   const clearance=createClearance(data),control=d.slice(),lock=prepareFootLock(data)
+  const segment=segmentDrivers&&segmentMotion(segmentDrivers)
   let local
   function forward(rest){
+    result.localStretch=null
     for(let i=0;i<count;i++){
       origin[i].fromArray(rest.joints,3*i)
       bind[i].fromArray(rest.rotations,4*i).normalize()
-      const p=parents[i],k=9*i
+      const p=parents[i],k=9*i,basis=segmentDrivers?.[i]??p
       t.copy(origin[i]);r.copy(bind[i])
-      if(p>=0&&p!==i){
-        parent.copy(bind[p]).conjugate()
-        t.sub(origin[p]).applyQuaternion(parent)
+      if(basis>=0&&basis!==i){
+        parent.copy(bind[basis]).conjugate()
+        t.sub(origin[basis]).applyQuaternion(parent)
         r.premultiply(parent)
       }
       t.x+=d[k];t.y+=d[k+1];t.z+=d[k+2]
       s.set(1+d[k+6],1+d[k+7],1+d[k+8])
       r.multiply(q[i])
-      if(result.localTRS){
+      mat[i].compose(t,r,s)
+      if(segment)segment(i,mat[i],t,r,s,result)
+      else if(result.localTRS){
         t.toArray(local,10*i);r.toArray(local,10*i+3);s.toArray(local,10*i+7)
       }
-      mat[i].compose(t,r,s)
       world[i].copy(r)
       if(p>=0&&p!==i){mat[i].premultiply(mat[p]);world[i].premultiply(world[p])}
       world[i].normalize().toArray(rotations,4*i)
@@ -75,6 +79,7 @@ export function createPoser(data,corrections){
     // Corrective joints have nonuniform scale. Decomposing a child world
     // matrix loses shear inherited from an ancestor, so expose exact local
     // channels on request before the world transforms are concatenated.
+    result.localStretch=null
     result.localTRS=options.captureLocal?(local??=new Float64Array(10*count)):null
     result.balancedShoulders=options.detail?.balancedShoulders===1
     result.skin=options.previewSkin??updateSkin(rest.globals,options.dynamicSkin!==false)

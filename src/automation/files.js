@@ -82,7 +82,7 @@ async function exportGlb(ctx,{preset,name,textureSize=ctx.resolution,boneNames},
     const resolution=ctx.resolution
     try{
       ctx.resolution=textureSize
-      progress('Preparing GLB. Review any export terms in the editor.')
+      progress('Preparing GLB…')
       return await exportAsset(ctx,preset==='rigged'?'glb':preset,async(data,suggested)=>{
         const file=name?name+'.glb':suggested
         if(!validAsset(file)||!file.endsWith('.glb'))throw new CommandError('Supply a valid export name.')

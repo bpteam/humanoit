@@ -13,6 +13,7 @@ import {labelOf,normalizeProject} from '../../src/app/storage.js'
 test('Studio offers Petite and Anime, defaults to Petite, and uses base designs for blending',async()=>{
   const cards=await catalog('templates')
   assert.deepEqual(cards.map(row=>row.name),['Petite','Anime'])
+  assert.equal(cards[0].thumb,'./thumbs/bodies/petite.webp')
   assert.equal(cards[1].thumb,'./thumbs/bodies/anime.webp')
   assert.equal(project().name,'Petite 01')
   assert.equal(labelOf('asian'),'Petite')

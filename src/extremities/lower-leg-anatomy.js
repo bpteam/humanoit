@@ -1,4 +1,5 @@
 import {Vector3} from 'three'
+import {muscleDrive} from './calf-fibres.js'
 import {lowerLeg} from './lower-leg.js'
 import {shinBones,calfPeaks,paths,profile,insertionSteps} from './lower-leg-contours.js'
 import {heelAttachment} from './lower-leg-heel.js'
@@ -161,7 +162,7 @@ export function createLowerLegAnatomy(body,side,rest,resolution=48){
     const {out,front,ankle,up,length}=space
     solve(leg.envelope(frame,space),space)
     for(const p of parts){
-      p.activation=drive[p.key]??0
+      p.activation=muscleDrive(drive,p.key,p.layer)
       if(p.key==='achilles'&&p.kind==='tendon')p.support=support
       if(p.key==='gastro')p.excursion=1000*delta[p.layer]
       p.pressure=p.kind==='pad'?p.activation:0

@@ -390,6 +390,19 @@ test('leg pose batches keep other axes and respect playback locks',()=>{
   assert.throws(()=>call('set_controls',{changes}),/locked/)
 })
 
+test('T stance control sets the base pose at full strength and keeps joint edits',()=>{
+  const {ctx,call}=editor()
+  Object.assign(ctx.s,{pose:'asianFitted',amount:60,angles:{upperarm_l:[0,3,0]}})
+  assert.equal(call('list_controls',{ids:['pose.t']}).controls[0].value,0)
+  call('set_controls',{changes:[{id:'pose.t',value:1},{id:'pose.upperarm_r.y',value:-3}]})
+  assert.equal(ctx.s.pose,'t')
+  assert.equal(ctx.s.amount,100)
+  assert.deepEqual(ctx.s.angles,{upperarm_l:[0,3,0],upperarm_r:[0,-3,0]})
+  assert.equal(call('list_controls',{ids:['pose.t']}).controls[0].value,1)
+  ctx.motion={active:true}
+  assert.throws(()=>call('set_controls',{changes:[{id:'pose.t',value:0}]}),/locked/)
+})
+
 test('face map layering appears only with a face map and clamps to its range',()=>{
   const {ctx,call}=editor()
   const ids=['appearance.mapFaceDetail']

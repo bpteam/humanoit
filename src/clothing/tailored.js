@@ -9,6 +9,7 @@ import {sweaterSleeves} from './sweater-sleeves.js'
 import {BufferAttribute,BufferGeometry,Group,Mesh,Vector3} from 'three'
 import {cutKey,drapeKey,fitKey,fullFitKey,readDrape} from './drape.js'
 import {bind} from './tailored-bind.js'
+import {bindGarment} from './leg-bind.js'
 import {createPoser} from '../posing/index.js'
 import {bodyColliders} from './cloth-contact.js'
 import {stretchCuts,cutPanels,project} from './stretch-fit.js'
@@ -299,7 +300,8 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
       if(same)base.set(cut.positions)
       else if(item.type==='projectProp'||item.type==='projectShoes')poseProjectGeometry(cut,ref,frame,body,base,item)
       else {
-        pose??=bind(body,ref,cut.positions)
+        pose??=item.type==='projectGarment'?bindGarment(body,ref,cut.positions,cut.indices):
+          bind(body,ref,cut.positions)
         pose(frame,base)
         collar?.(frame,base)
         nightDesigns[item.type]?.pose?.(cut,ref,frame,body,base,item)

@@ -1,6 +1,8 @@
 import {clamp} from '../math/mesh.js'
 
 const unit=x=>clamp(x,0,1)
+const setting=(s,name,fallback)=>Number.isFinite(s?.[name])?clamp(s[name],0,200):fallback
+const inertiaScale=s=>setting(s,'inertia',65)/65*setting(s,'legs',100)*setting(s,'softness',100)*.0001
 const approach=(start,end,dt,rise,fall=rise)=>end+(start-end)*Math.exp(-dt/(end>start?rise:fall))
 
 // One immutable sample per leg and solver. Positions are in metres, angles
@@ -38,19 +40,18 @@ export function calfStep(last,time,{space,drive,load,impact=0},settings,stiffnes
   target.anterior=unit(target.anterior+.17*brace+.18*impact)
   target.lateral=unit(target.lateral+.22*work+.21*impact)
   for(const key of ['gastro','soleus','anterior','lateral']){
-    target[key]=approach(last.drive[key],target[key],dt,.031,.105)
+    target[key]=approach((last.poseDrive??last.drive)[key],target[key],dt,.031,.105)
   }
   target.achilles=.49*target.gastro+.51*target.soleus
 
   // Exact damped spring step. A landing displaces tissue towards the
   // ankle, then the motion reverses. Active tissue settles faster.
-  const setting=(name,fallback)=>Number.isFinite(settings?.[name])?clamp(settings[name],0,200):fallback
-  const inertia=setting('inertia',65)/65*setting('legs',100)*setting('softness',100)*.0001
+  const inertia=inertiaScale(settings)
   // Local stiffness changes the return time, not the impulse or activation.
   // Scale both rates by sqrt(k) to preserve the damping ratio.
   const rate=Math.sqrt(stiffness)
-  const damping=(7+.1*setting('damping',70)+10*target.achilles)*rate
-  const omega=(36+.16*setting('elasticity',100))*rate
+  const damping=(7+.1*setting(settings,'damping',70)+10*target.achilles)*rate
+  const omega=(36+.16*setting(settings,'elasticity',100))*rate
   const decay=Math.exp(-damping*dt),c=Math.cos(omega*dt),s=Math.sin(omega*dt)
   const x=last.glide,v=last.speed
   const y=(v+damping*x)/omega
@@ -71,4 +72,56 @@ export function calfStep(last,time,{space,drive,load,impact=0},settings,stiffnes
     unit(1.6*target.achilles+work)*support
   next.fullness=approach(last.fullness,activity,dt,85,155)
   return next
+}
+
+// A pair of transverse tissue modes follows the shank in its material
+// frame. Solve a damped oscillator exactly for constant acceleration over
+// the sample. The bind already includes gravity in quiet standing.
+function sway(next,last,space,basis,settings,stiffness){
+  const {accel,dt}=next.balance.proximal
+  const {drive,gravity}=next
+  const gain=Math.min(1.6,inertiaScale(settings))
+  const rate=Math.sqrt(stiffness*(1+.65*drive.achilles))
+  const damping=(11+.14*setting(settings,'damping',70))*rate
+  const omega=(38+.14*setting(settings,'elasticity',100))*rate
+  const decay=Math.exp(-damping*dt),c=Math.cos(omega*dt),s=Math.sin(omega*dt)
+  for(const key of ['out','front']){
+    const axis=space[key]
+    const a=axis.x*accel[0]+axis.y*accel[1]+axis.z*accel[2]+gravity*(axis.y-basis[key].y)
+    const target=clamp(-gain*a/(omega*omega+damping*damping),-.004,.004)
+    const x=dt&&gain?(last.drive[key]??0)-target:0
+    const v=dt&&gain?last[key]??0:0
+    const y=(v+damping*x)/omega
+    drive[key]=clamp(target+decay*(x*c+y*s),-.005,.005)
+    next[key]=decay*(v*c-(omega*x+damping*y)*s)
+  }
+}
+
+// Use solved fibre shortening for belly thickness and series strain for
+// tension. The visual blend retains voluntary bracing and impact cues
+// that cannot be inferred from net ankle torque. Never feed the blended
+// surface response back into the activation filter on the next step.
+export function loadedCalf(next,load,last,space,basis,settings,stiffness){
+  const [inner,outer,deep,front]=load.muscle.fibres
+  const poseDrive=next.drive,drive={...poseDrive}
+  function effort(f,pose,range){
+    const tension=unit(f.strain/.02)
+    const contraction=unit((1-f.ratio)/range)
+    return .25*pose+.75*unit(contraction*(.35+.65*tension)+.18*tension)
+  }
+  drive.medial=effort(inner,poseDrive.gastro,.36)
+  drive.lateralHead=effort(outer,poseDrive.gastro,.36)
+  drive.gastro=.5*(drive.medial+drive.lateralHead)
+  drive.soleus=effort(deep,poseDrive.soleus,.32)
+  drive.anterior=.55*poseDrive.anterior+.45*unit(front.activation/.48)
+  // A shared tension cue cannot locate the three moving junctions.
+  // Keep their series extensions in fractions of this leg's length.
+  const travel=f=>Math.min(.04,f.extension/basis.length)
+  drive.medialTravel=travel(inner)
+  drive.lateralTravel=travel(outer)
+  drive.soleusTravel=travel(deep)
+  drive.achilles=unit((inner.strain+outer.strain+deep.strain)/.06)
+  const state={...next,...load,poseDrive,drive}
+  sway(state,last,space,basis,settings,stiffness)
+  return state
 }

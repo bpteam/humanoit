@@ -15,7 +15,8 @@ import {shinGain} from './shin.js'
 import {createSculptor} from './sculpt.js'
 import {createShape} from './shape.js'
 import {createPoser,loadPoseSkin,createBindCleanup} from '../posing/index.js'
-import {normals} from '../math/mesh.js'
+import {normals,topology} from '../math/mesh.js'
+import {surfaceFlow} from '../character/surface-flow.js'
 
 import {asianPreset} from '../survey/asian.js'
 import {designInputs} from './design.js'
@@ -31,6 +32,10 @@ export async function loadEpic(options={}){
     readEpic({...options,onProgress:f=>options.onProgress?.(f*.8)}),
     options.poseSkin || (!options.bytes?loadPoseSkin():null)
   ])
+  // Only the first fitted release had separate display and solver meshes.
+  // Current profiles arrive from readEpic with one connected surface.
+  const display=data.surfaceFlow===1?surfaceFlow(data):null
+  if(display)display.topology=topology(data.vertexCount,display.triangles)
   data.poseSkin=poseSkin
   const fitter=createShape(data),pose=stanceSolver(data,createPoser(data)),refine=createSculptor(data),clean=createBindCleanup(data)
   const {ranges,controls,rangeTable}=createRanges(data,fitter)
@@ -144,6 +149,6 @@ export async function loadEpic(options={}){
   }
   if(options.native??(!options.bytes&&typeof window!=='undefined'))await enableReference()
   options.onProgress?.(1)
-  return {...data,engine:'epic',presets,poses,controls,evaluate,designRest,fitter,ranges,rangeTable,enableHead,enableReference,get native(){return native},get nailMask(){return digits.nailMask},
+  return {...data,...display,engine:'epic',presets,poses,controls,evaluate,designRest,fitter,ranges,rangeTable,enableHead,enableReference,get native(){return native},get nailMask(){return digits.nailMask},
     get head(){return head}}
 }

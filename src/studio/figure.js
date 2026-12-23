@@ -8,10 +8,12 @@ import {garmentMeshes} from './garment-meshes.js'
 import {neckSurface} from '../portrait/anime-neck.js'
 import {createToeRefinement} from '../extremities/toe-refinement.js'
 import {createFootDetail,coveredFootDetail} from '../extremities/foot-detail.js'
+import {updateCalfRelief} from '../extremities/calf-relief.js'
 import {createHandDetail,raisedFingernails} from '../extremities/hand-detail.js'
 import {syncToePlates,disposeToePlates,recolorToePlates} from '../extremities/toe-plates.js'
 import {syncFingerNails,disposeFingerNails,recolorFingerNails} from '../extremities/finger-nails.js'
 import {expand,normals} from '../math/mesh.js'
+import {flowShading} from '../character/surface-flow.js'
 import {contactSurface} from './contact-surface.js'
 import {knitNormals} from './base-layer.js'
 import {eyePreview} from '../portrait/eye-preview.js'
@@ -169,9 +171,11 @@ export async function createFigure(body) {
       illustratedHair.present(true)
     }
   }
+  const shadeFlow=flowShading(body)
   function setSurface(m){
     if(anime?.group.visible)anime.surface(m)
-    for(const [key,src] of [['position',m.positions],['normal',m.normals]]){
+    const shading=shadeFlow?shadeFlow(m.positions,m.normals):m.normals
+    for(const [key,src] of [['position',m.positions],['normal',shading]]){
       if(!geometry.attributes[key])geometry.setAttribute(key,new T.BufferAttribute(src,3).setUsage(T.DynamicDrawUsage))
       else {geometry.attributes[key].array=src;geometry.attributes[key].needsUpdate=true}
     }
@@ -194,6 +198,7 @@ export async function createFigure(body) {
   let hands,handKey,handRest
   function update(m,look=studioLook,contactOnly=false){
     surface.uniforms.shinDefinition.value=m.shinDefinition??0
+    updateCalfRelief(surface.uniforms,m)
     const settings=body.engine==='epic'&&coveredFootDetail(look.footDetail,m.digits)
     if(settings&&settings!==look.footDetail)look={...look,footDetail:settings}
     const key=settings&&Object.keys(settings).length?JSON.stringify(settings):''

@@ -28,6 +28,16 @@ export const padControls=responseControls.filter(c=>c.group===pads)
 const material=responseControls.find(c=>c.id==='calfStiffness')
 export const lowerLegControls=responseControls.filter(c=>c.group==='Lower leg'&&c!==material)
 
+// Studio and the mesh must agree about explicit zero overrides and
+// the attenuation between the muscle envelope and the outer skin.
+export function legValue(digits,side,id){
+  const gain=digits?.[side]?.[id]??digits?.[id]
+  return Number.isFinite(gain)?Math.max(0,Math.min(100,gain)):0
+}
+export function calfTransmission(rest,index){
+  return 1-.66*(rest?.calfPadding?.[index]??0)
+}
+
 // A material multiplier, not an extra source of muscle activation.
 export function calfStiffness(digits,side){
   const k=digits?.[side]?.calfStiffness??digits?.calfStiffness

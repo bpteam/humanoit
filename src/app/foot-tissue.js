@@ -15,7 +15,7 @@ const percent=x=>fmt(x*100,0)+'%'
 const mm=x=>fmt(x,1)+' mm'
 
 function legend(mode,stats,leg){
-  if(mode==='lift')return stats.gain?'Fibre displacement · 0 to 4+ mm · peak '+mm(stats.peak):
+  if(mode==='lift')return stats.gain?'Radial displacement · 0 to 4+ mm · peak '+mm(stats.peak):
     'Turn up Muscle response on this leg to see the skin displacement'
   if(mode==='contact')return 'Calf · depth change vs rest · 0 to '+tissueShiftMm+'+ mm · gray: not modeled'
   if(leg&&mode==='activation')return 'Low to high drive · relative animation signal'

@@ -1,3 +1,5 @@
+import {nativeTemplates} from '../character/components.js'
+
 // Package writers produce bytes in memory. The caller controls the local save,
 // download gate and filename. None of these paths writes to the installed pack.
 export async function writeDNA(root,kind,model,state,{includeMetadata=true}={}){
@@ -27,7 +29,7 @@ const kinds=new Set(['bodyState','faceState','templates'])
 export function isCharacterFile(kind){return kinds.has(kind)}
 export async function writeCharacterFile(ctx,kind){
   if(!isCharacterFile(kind))throw Error('Unsupported character package output.')
-  if(import.meta.env?.HUMANOIT_PROFILE_ONLY){
+  if(import.meta.env?.HUMANOIT_PROFILE_ONLY&&!(nativeTemplates&&kind==='templates')){
     const {inventory}=await import('../character/compatibility.js')
     const pins=await inventory()
     if(kind==='faceState'&&!pins.normals)return editableFace(ctx)

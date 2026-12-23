@@ -144,6 +144,7 @@ export function bakeOutfit(stage,geometry,resolution=2048,{tile=null,onGroom,pro
           vec3 b=normalize(cross(n,t))*sign(dot(cross(n,t),dy));
           float skin=(1.-s.cloth)*(1.-s.stocking)*(1.-clayMode);
           float bump=.00042*s.seam+.000065*s.micro+.000105*skin*s.pores;
+          bump+=skin*s.calf.x;
           vec3 slope=skin*s.relief.slope;
           float strain=lipSlopeGain(vForm,dx,dy);
           float u=dFdx(bump)*strain+dot(slope,dFdx(vForm));

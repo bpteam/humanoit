@@ -1,6 +1,7 @@
 // Map anatomical controls to the fitted DNA skeleton and the welded surface.
 // Prefixes include half-angle, joint-pad and tendon helper bones.
 import {Quaternion,Vector3} from 'three'
+import {digitSmoothing} from './smoothing.js'
 import {clamp,smooth,topology,normals} from '../math/mesh.js'
 import {fingerProportions,fingerSections,thumbWeb} from './finger-shape.js'
 import {footProportions,footPadding} from './foot-shape.js'
@@ -129,10 +130,14 @@ function digitFrame(rest,domain,d,controls,adjacency,acrossAxis){
   function apply(p,delta,alpha,across,space,mesh){
     // A continuous medial axis, extending past the final joint, drives
     // longitudinal growth. Accessory joint centers use the same deformation.
+    // A fitted helper can sit a fraction of a micron inside a hinge.
+    // Pick the same segment as its pivot or depth can turn the helper
+    // onto the other segment's normal. Keep its own position for sculpting.
+    const query=mesh?p:points.find(q=>q.distanceToSquared(p)<(5e-7)**2)??p
     let closest=Infinity,seg=lines[0],u=0
     for(const line of lines){
-      const v=clamp(dot(p,line.v,line.origin),0,line.length)
-      const x=p.x-line.origin.x-v*line.v.x,y=p.y-line.origin.y-v*line.v.y,z=p.z-line.origin.z-v*line.v.z
+      const v=clamp(dot(query,line.v,line.origin),0,line.length)
+      const x=query.x-line.origin.x-v*line.v.x,y=query.y-line.origin.y-v*line.v.y,z=query.z-line.origin.z-v*line.v.z
       const dist=x*x+y*y+z*z
       if(dist<closest){closest=dist;seg=line;u=v}
     }
@@ -365,7 +370,7 @@ function alignFoot(site,c,positions,joints,rotations,across){
 export function createDigitSculpt(data){
   const sites=[1,-1].map(sign=>[domain(data,true,sign),domain(data,false,sign)])
   const adjacency=data.topology??topology(data.anchor.length/3,data.triangles)
-  const {neighbors,offsets}=adjacency
+  const ring=digitSmoothing(adjacency,data.edgeRotations)
   const temp=new Float32Array(data.anchor.length)
   return function sculpt(rest,settings={},{deferCalves=false}={}){
     const controls=['left','right'].map(side=>controlsFor(settings,side,'shape'))
@@ -438,13 +443,8 @@ export function createDigitSculpt(data){
         // Smooth only the displacement, never the high-frequency source.
         const src=rest.positions
         for(const {k} of site.vertices){
-          const i=k/3,end=offsets[i+1]
-          let x=0,y=0,z=0
-          for(let q=offsets[i];q<end;q++){
-            const j=neighbors[q]*3
-            x+=positions[j]-src[j];y+=positions[j+1]-src[j+1];z+=positions[j+2]-src[j+2]
-          }
-          const f=.36/(end-offsets[i])
+          const {x,y,z,count}=ring(k/3,positions,src)
+          const f=.36/count
           temp[k]=positions[k]+.36*(src[k]-positions[k])+f*x
           temp[k+1]=positions[k+1]+.36*(src[k+1]-positions[k+1])+f*y
           temp[k+2]=positions[k+2]+.36*(src[k+2]-positions[k+2])+f*z
@@ -457,13 +457,8 @@ export function createDigitSculpt(data){
         // changes over the fold instead of abruptly switching bones there.
         for(let pass=0;pass<9;pass++)for(const {k,crease} of site.vertices){
           if(!crease)continue
-          const i=k/3,end=offsets[i+1]
-          let x=0,y=0,z=0
-          for(let q=offsets[i];q<end;q++){
-            const j=neighbors[q]*3
-            x+=positions[j]-src[j];y+=positions[j+1]-src[j+1];z+=positions[j+2]-src[j+2]
-          }
-          const w=crease*.96,f=w/(end-offsets[i])
+          const {x,y,z,count}=ring(k/3,positions,src)
+          const w=crease*.96,f=w/count
           positions[k]=temp[k]+w*(src[k]-temp[k])+f*x
           positions[k+1]=temp[k+1]+w*(src[k+1]-temp[k+1])+f*y
           positions[k+2]=temp[k+2]+w*(src[k+2]-temp[k+2])+f*z

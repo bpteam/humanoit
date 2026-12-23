@@ -11,22 +11,26 @@ export function segments(mass,foot,shin){
   return {foot:link(.0145,foot,.5,.475),shank:link(.0465,shin,.433,.302)}
 }
 
-export function legBalance({foot,shank},{ankle,knee,ball,contacts=[],gravity=9.81,time},last){
+export function legBalance({foot,shank},{ankle,knee,ball,contacts=[],gravity=9.81,time,forward},last){
   const dt=time-last?.time,continuous=dt>0&&dt<=.12
+  // In a turning clip differentiate the world trajectory, not the
+  // coordinates in the rotating sagittal plane. Contacts are planar.
+  const project=p=>forward?[forward(p[0],p[2]),p[1]]:p
   const torque=(pivot,p,x,y)=>(p[0]-pivot[0])*y-(p[1]-pivot[1])*x
   function segment(link,a,b,previous){
     const {mass,center,inertia}=link
-    const p=a.map((v,i)=>v+(b[i]-v)*center)
-    const angle=Math.atan2(b[1]-a[1],b[0]-a[0])
+    const world=a.map((v,i)=>v+(b[i]-v)*center)
+    const p=project(world),start=project(a),end=project(b)
+    const angle=Math.atan2(end[1]-start[1],end[0]-start[0])
     const da=continuous?angle-previous.angle:0
     const omega=continuous?Math.atan2(Math.sin(da),Math.cos(da))/dt:0
-    const v=p.map((x,i)=>continuous?(x-previous.p[i])/dt:0)
+    const v=world.map((x,i)=>continuous?(x-previous.world[i])/dt:0)
     // Velocities live halfway between samples. No transient on a seek.
     const span=continuous&&previous.dt?(dt+previous.dt)/2:0
     const accel=v.map((x,i)=>span?(x-previous.v[i])/span:0)
     const angular=span?(omega-previous.omega)/span:0
-    const x=-mass*accel[0],y=-mass*(accel[1]+gravity)
-    return {p,v,angle,omega,dt:continuous?dt:0,x,y,spin:-inertia*angular}
+    const x=-mass*project(accel)[0],y=-mass*(accel[1]+gravity)
+    return {p,world,v,accel,angle,omega,dt:continuous?dt:0,x,y,spin:-inertia*angular}
   }
   const distal=segment(foot,ankle,ball,last?.distal)
   const proximal=segment(shank,knee,ankle,last?.proximal)
@@ -38,8 +42,8 @@ export function legBalance({foot,shank},{ankle,knee,ball,contacts=[],gravity=9.8
     }
     return {x:-x,y:-y,moment}
   }
-  const ankleLoad=balance(ankle,[distal],contacts.filter(f=>f.segment!=='shank'))
-  const kneeLoad=balance(knee,[distal,proximal],contacts)
+  const ankleLoad=balance(project(ankle),[distal],contacts.filter(f=>f.segment!=='shank'))
+  const kneeLoad=balance(project(knee),[distal,proximal],contacts)
   return {time,distal,proximal,ankleLoad,kneeLoad}
 }
 
@@ -100,7 +104,8 @@ function equilibrium(u,p,a,previous,dt){
     else hi=extension
   }
   const force=max*tension
-  return {name:u.name,activation:a,force,fibre,ratio:fibre/l0,velocity:speed*l0*10,
+  return {name:u.name,activation:a,force,active:max*active*cos,passive:max*passive*cos,
+    fibre,ratio:fibre/l0,velocity:speed*l0*10,
     strain:extension/tendon,extension,energy:force*extension/3,
     moment:p.arm*force,kneeMoment:p.kneeArm*force,arm:p.arm,
     error:max*Math.abs(tension-(active+passive)*cos)}

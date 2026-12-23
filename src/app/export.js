@@ -1,6 +1,7 @@
 import {editableFace,isCharacterFile,writeCharacterFile,writeRecords} from '../epic/package-writer.js'
 import {epicExportNotice} from '../epic/export-terms.js'
 import {confirmExport} from './download.js'
+import {characterNotice,usesCharacterPackage} from '../character/export-source.js'
 import {confirmHairExport,exportGroom,includeHairNotice} from '../hair-studio/export-terms.js'
 import {isRigged} from '../rig/schema.js'
 import {boneNames} from '../rig/bone-names.js'
@@ -46,10 +47,14 @@ export function placeAssemblyProject(files,project){
 export async function exportAsset(ctx,kind,save=download,{names=preference('boneNames')}={}){
   if(!isCharacterFile(kind)&&!['glb','obj','assembly','animation','game','csv','maps','faceMaps','faceCurves'].includes(kind))
     throw Error('Unsupported export format.')
-  if(ctx.s.engine==='epic'&&kind!=='csv'&&!await confirmExport(kind))return false
+  const notice=characterNotice(ctx.runtime?.root,ctx.s,kind)
+  if(notice&&!await confirmExport(notice))return false
   const studio=ctx.stage?.figure?.studio
   if(!await confirmHairExport(exportGroom(ctx.s.look,studio,kind),studio?.asset,studio?.assetId))return false
-  const run=()=>ctx.eyes ? ctx.eyes.still(()=>exportStill(ctx,kind,save,names)) : exportStill(ctx,kind,save,names)
+  // Pass the decision through to the downloader. A .zip or .glb suffix
+  // alone cannot identify which character resources the exporter used.
+  const deliver=(bytes,name,type)=>save(bytes,name,type,{covered:!!notice,kind:notice})
+  const run=()=>ctx.eyes ? ctx.eyes.still(()=>exportStill(ctx,kind,deliver,names)) : exportStill(ctx,kind,deliver,names)
   const inspecting=ctx.model?.head?.inspectTeeth||ctx.drawnDentalPose
   const restoreGroom=ctx.groomInspection?.suspend()
   try{
@@ -74,23 +79,23 @@ async function exportStill(ctx,kind,download,names){
     const file=await writeCharacterFile(ctx,kind)
     return download(file.bytes,name+file.suffix,file.type)
   }
-  if(kind==='csv')return download(measurements(ctx),name+'.csv','text/csv',{covered:false})
+  if(kind==='csv')return download(measurements(ctx),name+'.csv','text/csv')
   if(kind==='faceCurves'){
     const {faceCurveFiles}=await import('../studio/face-curves.js')
-    const files=await faceCurveFiles(ctx.stage)
+    const files=await faceCurveFiles(ctx.stage,'posed',s)
     if(!files['groom.abc'])ctx.notify('No exposed facial hairs. The archive contains the follicle report.')
     return download(zipSync(files,{level:1}),name+'-face-curves.zip','application/zip')
   }
   if(kind==='maps'||kind==='faceMaps'){
     const {textureBundle}=await import('../studio/material-export.js')
-    const zip=await textureBundle(ctx.stage,ctx.resolution||2048,{faceOnly:kind==='faceMaps',
+    const zip=await textureBundle(ctx.stage,ctx.resolution||2048,{state:s,faceOnly:kind==='faceMaps',
       progress:label=>ctx.dom.busy.textContent=label})
     return download(zip,name+(kind==='faceMaps'?'-face-maps':'-materials')+'.zip','application/zip')
   }
   const {glb,obj}=await import('../studio/rig-export.js')
   const {withBakedHair}=await import('../hair-studio/bake.js')
   return withBakedHair(ctx,async()=>{
-    if(kind==='obj')return download(await obj(ctx.stage,name),name+'.obj','text/plain',{covered:s.engine==='epic'})
+    if(kind==='obj')return download(await obj(ctx.stage,name),name+'.obj','text/plain')
     if(kind==='assembly'){
       const {archive,hasProject,nested}=await packAssembly(ctx,options)
       const saved=await download(archive,name+'-assembly.zip','application/zip')
@@ -101,7 +106,7 @@ async function exportStill(ctx,kind,download,names){
     }
     const bytes=await glb(ctx.stage,name,ctx.resolution,null,posedOptions)
     if(clothing)ctx.notify(wardrobeNote(reports.posed)+' Posed bind. Live cloth and skin response stay in Humanoit.')
-    return download(bytes,name+'.glb','model/gltf-binary',{covered:s.engine==='epic'})
+    return download(bytes,name+'.glb','model/gltf-binary')
   })
 }
 
@@ -134,7 +139,7 @@ export async function packAssembly(ctx,options=exportOptions(ctx)){
   async function addCurves(bind){
     const {faceCurveFiles}=await import('../studio/face-curves.js')
     const folder=bind==='neutral'?'animation':'character'
-    for(const [key,bytes] of Object.entries(await faceCurveFiles(ctx.stage,bind)))
+    for(const [key,bytes] of Object.entries(await faceCurveFiles(ctx.stage,bind,s)))
       files['FaceHair/'+folder+'/'+key]=[bytes,{level:1}]
   }
   if(curves)await addCurves('posed')
@@ -206,7 +211,7 @@ export async function packAssembly(ctx,options=exportOptions(ctx)){
       'Import the .body and .face.json files in state/ separately to transfer the body or face.':
       'state/ contains the two Creator records. Import them independently to transfer the body or face.',
     'The preview image shows the studio camera at export time.',
-    ...epicExportNotice
+    ...(usesCharacterPackage(ctx.runtime.root,s,'assembly')?epicExportNotice:[])
   ].join('\n'))
   const archive=zipSync(files,{level:0})
   return {archive,nested:!!files['character.humanoit'],hasProject:!!files['project.json']}

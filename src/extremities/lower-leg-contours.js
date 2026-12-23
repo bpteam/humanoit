@@ -94,8 +94,11 @@ export function calfShape(t,a,b,layout){
   const bulk=shaped+end*.006*bell((t-.64)/.24)*smooth(.85,-.25,b)
   // A continuous cover, with less on the tibial crest and a longer
   // distal taper than the active muscle. Leave both joint cuffs alone.
-  const pad=smooth(.085,.32,t)*smooth(.94,.74,t)*(.013+.014*bell((t-.55)/.31))*(1-.42*smooth(.32,.96,b))
-  return [bulk,pad,shift]
+  return [bulk,calfCover(t,b),shift]
+}
+
+export function calfCover(t,b){
+  return smooth(.085,.32,t)*smooth(.94,.74,t)*(.013+.014*bell((t-.55)/.31))*(1-.42*smooth(.32,.96,b))
 }
 
 export function profile(rows,t){
@@ -141,7 +144,29 @@ export function surfaceModes(t,a,b,{paths:rows,peaks}){
   const calfRelief=.076*inner+.069*outerHead-.047*cleft+.042*sole-.022*waist
   const shinRelief=.039*tibial+.029*fibular-.023*front*bell((a-crest+.35)/.174)
     -.019*smooth(.4,.9,a)*bell((b-.53)/.204)*bell((t-.563)/.216)
-  // The posterior response comes from the moving internal fibre cages.
-  return [.078*tibial,.068*fibular,.048*tendon,
-    calfRelief,shinRelief,.082*tendon]
+  // Broad changes of plane need real displacement, even in profile. The
+  // lower borders sweep up the sides of the leg, not around it like a
+  // horizontal band. Fit them once to the two independent insertions.
+  const side=smooth(-.22,.22,a)
+  const end=mix(rows.medial[0][0],rows.lateral[0][0],side)*.01
+  const border=t-end-.23*a*a
+  const rim=back*bell((Math.abs(a)-.59)/.4)*
+    (bell((border-.088)/.096)-.78*bell((border+.018)/.071))
+  // The soleus narrows towards the tendon. Separate it from the long
+  // lateral compartment, including the turn behind the outer ankle.
+  const fan=(t-rows.soleus[0][0]*.01)
+  const apron=back*bell((fan-.18)/.159)*bell((Math.abs(a)-.36-1.28*fan)/.257)
+  const groove=smooth(.47,.88,a)*bell((b+.40-.33*(t-.42))/.205)*bell((t-.463)/.27)
+  const shaft=front*bell((a-crest+.33)/.21)
+  const activeModes={
+    inner:.091*inner-.047*cleft+.054*rim*(1-side),
+    outer:.083*outerHead-.047*cleft+.054*rim*side,
+    deep:.069*sole-.018*waist+.048*apron-.019*groove,
+    cord:tendon,front:.089*tibial-.031*shaft,side:.081*fibular-.032*groove,
+    // Preserve the resting planes when a contraction subsides or the
+    // editor switches between a held pose and the start of a clip.
+    planes:.023*inner+.020*outerHead-.019*cleft+.022*rim+.016*apron
+      +.018*tendon+.015*tibial-.012*shaft+.014*fibular-.015*groove
+  }
+  return {staticModes:[calfRelief,shinRelief,.082*tendon],activeModes}
 }
