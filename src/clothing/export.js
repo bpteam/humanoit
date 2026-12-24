@@ -283,6 +283,8 @@ export function garmentMaterials(){
     const m=src.clone()
     m.transparent=sheer(u)||m.opacity<1||u.g_opacityMapSet.value
     m.wireframe=false
+    // Three drops these in a copy. The VRM export reads the kind of cloth from them.
+    m.defines={...src.defines,...m.defines}
     m.name=m.name.replace(/[\r\n]/g,' ')
     const tiled=(tex,repeat=u.g_mapScale.value)=>{
       tex.wrapS=tex.wrapT=T.RepeatWrapping

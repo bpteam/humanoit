@@ -7,7 +7,8 @@ import {expressionNames} from '../../src/character/expressions.js'
 import {arkitNames,mouthCloseShape,presets,expressionTable,restingFace} from '../../src/vrm/expressions.js'
 import {fitDirections,fitTPose} from '../../src/vrm/pose.js'
 import {finishCorrectives,unskinned} from '../../src/vrm/correctives.js'
-import {bakeShape,hideCovered,lowerArch,shadeMouth,simplified,sinkLining,splitFace,softFibers} from '../../src/vrm/geometry.js'
+import {bakeShape,dullCloth,hideCovered,lowerArch,shadeMouth,simplified,sinkLining,splitFace,softFibers} from '../../src/vrm/geometry.js'
+import {viewerLight} from '../../src/vrm/light.js'
 import {compressGlb} from '../../src/vrm/compress.js'
 import {chunks,writeGlb} from '../../src/rig/sparse.js'
 import {MeshoptDecoder} from 'meshoptimizer/meshopt_decoder.module.js'
@@ -195,6 +196,9 @@ test('every hair becomes a ribbon that tapers and faces both ways',()=>{
   assert.equal(Math.max(...stations),N-1)
   assert([...position.array].every(Number.isFinite))
   assert(color.array[0]>0)
+  // Near-black hair shows its curls by the baked highlight, not by its pigment.
+  const black=strandMesh(studio,{...look,hairColor:'#000000'}).mesh.geometry.attributes.color
+  assert([...black.array].some((v,i)=>i%4<3&&v>60),'black hair keeps a highlight')
   const wide=i=>new T.Vector3().fromBufferAttribute(position,i).distanceTo(new T.Vector3().fromBufferAttribute(position,i+1))
   near(wide(0),Math.PI*.00021*T.MathUtils.lerp(.74,1.26,.59),1e-5)
   assert(wide(position.count-2)<.1*wide(0))
@@ -470,4 +474,25 @@ test('soft lashes are wider and as much clearer around the same line',()=>{
   assert.deepEqual([...geometry.attributes.position.array],[-2,0,0,2,0,0,-2,2,0,2,2,0])
   assert.deepEqual([0,1,2,3].map(i=>geometry.attributes.color.getW(i)),[.5,.5,.25,.25])
   assert.equal(mesh.material.transparent,true)
+})
+
+test('woven cloth keeps the weak highlight of the editor, other materials their own',()=>{
+  const twill=new T.MeshStandardMaterial({color:'#0c0c0d',roughness:.97}),leather=twill.clone()
+  twill.defines={...twill.defines,CLOTH_TEXTILE:1}
+  const meshes=[{material:[twill,leather]},{material:twill}]
+  dullCloth(meshes)
+  assert.equal(meshes[0].material[0].specularIntensity,.32)
+  assert.equal(meshes[0].material[0].roughness,.97)
+  assert.equal(meshes[1].material,meshes[0].material[0])
+  assert.equal(meshes[0].material[1],leather)
+})
+
+test('the file carries the editor lights, a close spot as bright as at the subject',()=>{
+  const lamp=(light,x,y,z)=>{light.position.set(x,y,z);light.target.position.set(0,1,0);return light}
+  const activeKey=lamp(new T.SpotLight('#ffffff',12),0,1,2);activeKey.shadow.intensity=.76
+  const off=lamp(new T.DirectionalLight('#ffffff',0),1,2,3)
+  const {lighting,environment,shadowStrength}=viewerLight({hemi:new T.HemisphereLight('#ffffff','#ffffff',.7),activeKey,activeFill:off,edge:off})
+  assert.deepEqual(lighting.key,{enabled:true,color:'#ffffff',intensity:3,position:[0,0,2]})
+  assert.equal(lighting.rim.enabled,false)
+  assert.deepEqual([environment.intensity,shadowStrength],[.7,.76])
 })

@@ -6,15 +6,16 @@ import {gameRigProfiles} from '../rig/game.js'
 import {withBakedHair} from '../hair-studio/bake.js'
 import {physicsSettings} from '../epic/breasts.js'
 import {fitTPose} from './pose.js'
-import {bakeShape,hideCovered,shadeMouth,lowerArch,dull,sinkLining,dullFibers,wetEyes,simplified,splitFace,softFibers} from './geometry.js'
+import {bakeShape,hideCovered,shadeMouth,lowerArch,dull,dullCloth,sinkLining,dullFibers,wetEyes,simplified,splitFace,softFibers} from './geometry.js'
 import {compressGlb} from './compress.js'
 import {expressionTable,mouthCloseShape,restingShape} from './expressions.js'
 import {sampleArms,finishCorrectives,extensionName} from './correctives.js'
 import {strandMesh,shadeScalp} from './strands.js'
+import {hairLight,viewerLight,lookExtension} from './light.js'
 import {hairSprings,breastSprings,clothSprings,bodyColliders,smoothWeights,springExtension} from './springs.js'
 
 export const vrmTargets={
-  desktop:{hair:{chains:24,joints:4,soft:true,strands:{}},cloth:{sectors:12},compress:true},
+  desktop:{hair:{chains:24,joints:4,soft:true,strands:{}},cloth:{sectors:12},minTextureSize:4096,compress:true},
   mobile:{hair:{chains:10,joints:3,strands:{share:.25,limit:.0006,reach:.025}},cloth:{sectors:8},teeth:.05,ratio:.35,face:.5,textureSize:1024,compress:true}
 }
 
@@ -128,7 +129,7 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
         const matrix=new T.Matrix4().copy(ctx.stage.figure.group.matrixWorld).invert().multiply(studio.root.parent.matrixWorld)
         if(budget.hair.strands){
           await progress('Building hair strands…')
-          strands=strandMesh(studio,state.look,budget.hair.strands)
+          strands=strandMesh(studio,state.look,{...budget.hair.strands,lights:hairLight(ctx.stage.light)})
           shadeScalp(body,strands.sky,matrix)
         }
         springs.push(...hairSprings(out,bone('Head'),body.geometry,cards,{centers:rig.frames.centers,matrix},clusters.groups,state.look.groom,budget.hair,strands))
@@ -152,6 +153,7 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
         lowerArch(teeth)
         teeth.material=dull(teeth.material,.08)
       }
+      dullCloth(garments)
       dullFibers(out)
       wetEyes(['Left eye','Right eye'].map(n=>out.getObjectByName(n)).filter(o=>o?.isMesh))
       softFibers(out)
@@ -189,15 +191,16 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
           humanoid:{humanBones:Object.fromEntries(bones.map(bone=>[human(bone.name),{node:index(bone)}]))},
           expressions:expressionTable(json,correctives.drivers.flatMap(d=>d.poses.map(p=>p.expression))),lookAt:gaze},
         [extensionName]:correctives,
-        VRMC_springBone:physicsBlock(index)}
+        VRMC_springBone:physicsBlock(index),
+        [lookExtension]:{version:1,presentation:{render:viewerLight(ctx.stage.light)}}}
       for(const {node,source,weight} of constraints){
         const definition=json.nodes[index(node)]
         definition.extensions={...definition.extensions,VRMC_node_constraint:{specVersion:'1.0',constraint:{rotation:{source:index(source),weight}}}}
         writer.extensionsUsed.VRMC_node_constraint=true
       }
-      writer.extensionsUsed[extensionName]=writer.extensionsUsed.VRMC_vrm=writer.extensionsUsed.VRMC_springBone=true
+      writer.extensionsUsed[lookExtension]=writer.extensionsUsed[extensionName]=writer.extensionsUsed.VRMC_vrm=writer.extensionsUsed.VRMC_springBone=true
     }})
-    const bytes=await withBakedHair(ctx,()=>glb(ctx.stage,name,Math.min(ctx.resolution||2048,budget.textureSize??Infinity),
+    const bytes=await withBakedHair(ctx,()=>glb(ctx.stage,name,Math.min(Math.max(ctx.resolution||2048,budget.minTextureSize??0),budget.textureSize??Infinity),
       {state,shapes,reflections:true,game:{profile:'godot'},prepare,plugin,progress}))
     if(!budget.compress)return bytes
     await progress('Compressing…')

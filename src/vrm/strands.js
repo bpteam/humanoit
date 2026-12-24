@@ -11,8 +11,77 @@ const {lerp,smoothstep}=T.MathUtils
 const fract=x=>x-Math.floor(x)
 // Largest distance between the curve and its ribbon, and the longest straight
 // piece, both in metres. Curls keep their shape, combed hair stays light.
-const sun=new T.Vector3(.35,.72,.6).normalize()
 const tolerance=.0002,longest=.012,maxSteps=4
+
+// The editor computes several highlights on every hair, and viewers have no such
+// material. Bake its shading, as in shadeFiber, under the editor's own lights
+// for a viewer who mostly looks at the face. The material is unlit, so that a
+// viewer does not light the hair a second time.
+const portrait={dome:[.52,.53,.56],lamps:[{direction:[-.43,.56,.71],color:[3.8,3.5,3.3]}]}
+const clamp=(x,lo=0,hi=1)=>Math.min(hi,Math.max(lo,x))
+function fiberLight({w,h,l,ox,oy,oz,scale},light,depth,{gloss,roots,tips,chroma},{dome,lamps}){
+  const [main,...others]=lamps.map(({direction,color})=>({color,direction:new T.Vector3(...direction).normalize()})),key=main.direction
+  const plane=w*h,cell=[0,0,0]
+  const read=(x,y,z,c)=>{
+    x=Math.min(w-1.001,Math.max(0,x));y=Math.min(h-1.001,Math.max(0,y));z=Math.min(l-1.001,Math.max(0,z))
+    const i=(x|0)+w*(y|0)+plane*(z|0),u=x-(x|0),v=y-(y|0),f=z-(z|0),at=j=>light[4*j+c]/255
+    const near=(1-v)*(at(i)*(1-u)+at(i+1)*u)+v*(at(i+w)*(1-u)+at(i+w+1)*u)
+    const far=(1-v)*(at(i+plane)*(1-u)+at(i+plane+1)*u)+v*(at(i+plane+w)*(1-u)+at(i+plane+w+1)*u)
+    return near*(1-f)+far*f
+  }
+  const place=p=>{cell[0]=(p.x-ox)*scale;cell[1]=(p.y-oy)*scale;cell[2]=(p.z-oz)*scale}
+  const sky=()=>{
+    const g=read(...cell,1)
+    return Math.exp(-1.9*depth*g/Math.max(.002,1-g))
+  }
+  const view=new T.Vector3(),bent=view.clone()
+  return {
+    sky:p=>(place(p),sky()),
+    shade(p,dir,outward,pigment,{seed,arc,t}){
+      place(p)
+      const open=sky(),[x,y,z]=cell
+      let mass=0
+      for(const [weight,step] of [[.56,.32],[1,1.12],[1.38,2.35],[1.84,3.9],[2.25,6]])
+        mass+=2*weight*read(x+step*key.x,y+step*key.y,z+step*key.z,0)
+      const reach=Math.exp(-1.9*depth*mass)
+      bent.set(outward.x+2.2*(read(x,y,z,2)-128/255),outward.y,outward.z+2.2*(read(x,y,z,3)-128/255)).normalize()
+      const n=bent.lerp(outward,.44).normalize()
+      view.set(.5*outward.x,0,.7+.5*outward.z).normalize()
+      const tone=Math.min(1,Math.max(0,(seed-.72)/.56)),tl=dir.dot(key),tv=dir.dot(view)
+      const cl=Math.sqrt(Math.max(0,1-tl*tl)),cv=Math.sqrt(Math.max(0,1-tv*tv))
+      const phi=Math.min(1,Math.max(-1,(key.dot(view)-tl*tv)/Math.max(.065,cl*cv)))
+      const front=.5+.5*phi,half=(tl+tv)/Math.sqrt(Math.max(.08,2*(1+tl*tv+cl*cv)))
+      const spread=.102+.06*(1-gloss)+.027*tone
+      const lobe=(shift,width)=>2**(-.72135*((half+shift+.035*(tone-.5))/(spread*width))**2)
+      const facing=n.dot(key),wrap=Math.min(1,Math.max(.02,.49+.61*facing)),soft=Math.min(1,Math.max(0,.49+.52*facing))
+      const value=(1-roots*.48*(1-smoothstep(arc,0,.034)))*seed*(1+.16*tips*smoothstep(t,.42,1))
+      const reflect=gloss*.235*lobe(.078,1)*(.28+.72*front),through=1.16*(1-front)**2*lobe(-.039,.73)
+      const internal=gloss*.51*(.26+.74*front)*lobe(-.117,1.85),broad=Math.sqrt(reach)-reach
+      const source=dir.dot(sheen.copy(view).add(ceiling).normalize())
+      const fill=.13*gloss*open*2**(-15*source*source)*(.21+.79*Math.max(0,n.dot(view)))
+      const outer=clamp(n.dot(view)),rim=.034+.118*(1-outer)**1.4
+      const rest=others.map(({direction,color},i)=>{
+        const ll=dir.dot(direction),across=Math.sqrt(Math.max(0,1-ll*ll))
+        const turn=.5-.5*clamp((direction.dot(view)-ll*tv)/Math.max(.06,across*cv),-1)
+        const bend=(ll+tv)/Math.sqrt(Math.max(.08,2*(1+ll*tv+across*cv)))
+        return {color,share:[.116,.292*rim,.318*rim][i]*open*open*across,body:.12+.88*clamp(.46+.56*n.dot(direction)),
+          shine:gloss*.18*2**(-18*(bend+.075)**2)*(1-.44*turn),through:.75*2**(-34*(bend-.06)**2)*turn*turn}
+      })
+      const rgb=pigment.map((c,i)=>{
+        c*=value
+        const pale=Math.sqrt(c)
+        const direct=c*.98*wrap*cl*reach+c*pale*broad*(.26+.61*soft)+cl*reach*(pale*through+c*internal+reflect)
+        return main.color[i]/2.38*direct+dome[i]/1.31*(c*(.036+.176*open*open)+fill*[1,1.03,1.1][i])+
+          rest.reduce((sum,l)=>sum+l.color[i]*l.share*(c*l.body+l.shine+pale*l.through),0)
+      })
+      if(!chroma)return rgb
+      const luma=.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2]
+      const gain=Math.min(1+chroma*(1.1*(1-smoothstep(luma,.015,.215))-.68*smoothstep(luma,.245,.65)),luma/Math.max(1e-6,luma-Math.min(...rgb)))
+      return rgb.map(c=>Math.max(0,luma+(c-luma)*gain))
+    }
+  }
+}
+const sheen=new T.Vector3(),ceiling=new T.Vector3(.3,.53,.31)
 
 // The editor's curve between two knots, as in sampleFiber.
 function curve(p,k,j){
@@ -53,7 +122,7 @@ export function simplify(points,limit=tolerance,reach=longest){
 // taper, pigment and depth shading that the editor's strand shader computes.
 // Viewers sort nothing and need no texture. `share` keeps that part of the
 // hairs and widens them, so a light groom covers the same area.
-export function strandMesh({view,scalp,locks},look,{share=1,limit=tolerance,reach=longest}={}){
+export function strandMesh({view,scalp,locks},look,{share=1,limit=tolerance,reach=longest,lights=portrait}={}){
   const {out,ids,widths,times,shade,inner}=view.fibers,{groom}=look,count=ids.length
   if(locks.fiberLocks.length!==count)throw Error('The hair changed during export. Try again.')
   // Clear the skin first, like the editor's vertex shader.
@@ -61,15 +130,10 @@ export function strandMesh({view,scalp,locks},look,{share=1,limit=tolerance,reac
   for(let i=0;i<count;i++)for(let j=1;j<N;j++)
     scalp.project(paths,i*stride+3*j,lerp(.00055,.0028,smoothstep(j,0,4))*(widths?Math.min(1,widths[i*N+j]/255):1))
   const field=densityGrid(paths,{padding:2,minSize:32}),light=bakeStrandLight(field)
-  const {w,h,l,ox,oy,oz,scale}=field,depth=(groom.strandDepth??detailDefaults.strandDepth)*.01
-  const sky=p=>{
-    const x=Math.min(w-1,Math.max(0,Math.round((p.x-ox)*scale))),y=Math.min(h-1,Math.max(0,Math.round((p.y-oy)*scale)))
-    const z=Math.min(l-1,Math.max(0,Math.round((p.z-oz)*scale)))
-    const g=light[4*(x+w*(y+h*z))+1]/255
-    return Math.exp(-1.9*depth*g/Math.max(.002,1-g))
-  }
+  const depth=(groom.strandDepth??detailDefaults.strandDepth)*.01
+  const {sky,shade:shadeHair}=fiberLight(field,light,depth,{gloss:(groom.gloss??35)*.01,roots:(groom.roots??32)*.01,tips:(groom.tips??15)*.025,chroma:(groom.strandChroma??detailDefaults.strandChroma)*.01},lights)
   const sample=pigmentSampler(groom,new T.Color(look.hairColor)),accent=accentMask(groom)
-  const full=(groom.tipFullness??detailDefaults.tipFullness)*.01
+  const full=(groom.tipFullness??detailDefaults.tipFullness)*.01,rootFade=(groom.rootFade??detailDefaults.rootFade)*.001
   const position=[],normal=[],tangent=[],color=[],index=[],lockIds=[],stations=[]
   const p=new T.Vector3(),q=p.clone(),dir=p.clone(),n=p.clone(),side=p.clone(),flat=p.clone()
   for(let i=0;i<count;i++){
@@ -80,6 +144,10 @@ export function strandMesh({view,scalp,locks},look,{share=1,limit=tolerance,reac
     const guide=ids[i],seed=shade[i],group=fract(guide*.381966+.43),offset=fract(seed*57.31)-.5
     const taper=total*lerp(.12+.325*Math.sqrt(group)+.07*offset,.055+.34*group*group+.068*offset,full)
     const base=.5*Math.PI*.0000021*groom.width*guideWidth(groom,guide)*lerp(.74,1.26,fract(17.59*seed))*(widths&&inner?.[i]?1.52:1)*share**-.7
+    // The editor fades both ends of a hair. Below a pixel a narrower ribbon
+    // covers just as little, and it needs no blending.
+    const tip=Math.min(.021,.082*total),entry=Math.min(.22*total,rootFade*(.83+.34*fract(seed*13.17)))
+    const fade=s=>smoothstep(total-s,0,tip)*(entry?lerp(.03,1,smoothstep(s,0,entry)):1)
     // A ribbon has no thickness. Random rolls and pi/2 of the width give the
     // groom the same cover as round hairs from every side.
     const roll=Math.PI*fract(i*.618034)
@@ -95,19 +163,15 @@ export function strandMesh({view,scalp,locks},look,{share=1,limit=tolerance,reac
       n.normalize();flat.crossVectors(dir,n)
       side.copy(flat).multiplyScalar(Math.cos(roll)).addScaledVector(n,Math.sin(roll))
       const k=i*N+j,wide=widths?Math.max(.001,lerp(widths[k],widths[k+1],t)/255):1
-      const radius=base*wide*(.05+.95*smoothstep(total-s,0,taper)),station=j+t
+      const radius=base*wide*(.05+.95*smoothstep(total-s,0,taper))*Math.max(.02,fade(s)),station=j+t
       const guideStation=times?lerp(times[k],times[k+1],t):station
       const c=sample(accent[guide],guideStation/(N-1),s,guide)
-      const open=sky(p),root=1-(groom.roots??32)*.01*.48*(1-smoothstep(s,0,.034))
-      const tip=1+.004*(groom.tips??15)*smoothstep(station/(N-1),.42,1)
-      // A hair is brightest where it runs across the light. Viewers shade the
-      // ribbon like a wall, so without this every curl melts into one gray.
-      const across=1-dir.dot(sun)**2,value=root*tip*seed*lerp(.06,1,open)*lerp(.3,1.9,across**3)
+      const lit=shadeHair(p,dir,n,[c.r,c.g,c.b],{seed,arc:s,t:station/(N-1)})
       const v=position.length/3
       for(const f of [-1,1]){
         position.push(p.x+f*radius*side.x,p.y+f*radius*side.y,p.z+f*radius*side.z)
         normal.push(n.x,n.y,n.z);tangent.push(flat.x,flat.y,flat.z,1)
-        color.push(...[c.r,c.g,c.b].map(x=>Math.round(65535*Math.min(1,x*value))),65535)
+        color.push(...lit.map(x=>Math.round(65535*Math.min(1,x))),65535)
         lockIds.push(locks.fiberLocks[i]);stations.push(station)
       }
       // Both windings, so a viewer never flips the outward normal.
@@ -126,9 +190,7 @@ export function strandMesh({view,scalp,locks},look,{share=1,limit=tolerance,reac
   set('position',Float32Array.from(position),3);set('normal',Float32Array.from(normal),3)
   set('tangent',Float32Array.from(tangent),4);set('color',Uint16Array.from(color),4,true)
   geometry.setIndex(new T.BufferAttribute(Uint32Array.from(index),1))
-  const gloss=(groom.gloss??35)*.01
-  const material=new T.MeshPhysicalMaterial({name:'Hair strands',vertexColors:true,roughness:.77-.36*gloss,
-    anisotropy:.32+.45*gloss,specularIntensity:.16})
+  const material=new T.MeshBasicMaterial({name:'Hair strands',vertexColors:true})
   const mesh=new T.Mesh(geometry,material)
   mesh.name='Hair strands'
   mesh.dispose=()=>{geometry.dispose();material.dispose()}

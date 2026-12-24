@@ -126,8 +126,11 @@ export function wetEyes(eyes){
     const step=(a,b,x)=>T.MathUtils.smoothstep(x,a,b)
     for(let i=0;i<position.count;i++){
       const y=(position.getY(i)-center.y)/r,x=Math.abs(position.getX(i)-center.x)/r
-      const v=.84*(1-.62*step(.12,.55,y))*(1-.2*step(.2,.5,-y))*(1-.45*step(.42,.85,x))
-      color.set([v,v*.985,v*.97],3*i)
+      const sclera=step(.42,.52,Math.hypot(x,y)),lid=T.MathUtils.lerp(.3,.62,sclera)
+      const v=T.MathUtils.lerp(1,.84,sclera)*(1-lid*step(.12,.55,y))*(1-.2*step(.2,.5,-y))*(1-.45*step(.42,.85,x))
+      // Next to dark skin a clean white stares, so only the iris stays bright.
+      const white=1-.2*sclera
+      color.set([v*white,v*white*.97,v*white*.95],3*i)
     }
     mesh.geometry.setAttribute('color',new T.BufferAttribute(color,3))
     for(const mat of [mesh.material].flat())if(mat.isMeshPhysicalMaterial)
@@ -140,6 +143,19 @@ export function dull(source,specularIntensity){
   const mat=new T.MeshPhysicalMaterial()
   T.MeshStandardMaterial.prototype.copy.call(mat,source)
   return Object.assign(mat,{defines:{STANDARD:'',PHYSICAL:''},specularIntensity})
+}
+
+// The editor's cloth shader turns the plain highlight down, because yarn
+// scatters it. At full strength it lays a gray haze over dark fabric.
+export function dullCloth(garments){
+  const cache=new Map()
+  const cloth=mat=>{
+    const share=mat.defines?.CLOTH_TEXTILE?.32:mat.defines?.CLOTH_COUTURE?.29:0
+    if(!share)return mat
+    if(!cache.has(mat))cache.set(mat,dull(mat,share))
+    return cache.get(mat)
+  }
+  for(const mesh of garments)mesh.material=Array.isArray(mesh.material)?mesh.material.map(cloth):cloth(mesh.material)
 }
 
 // Lashes and brows are thinner than a pixel. A full highlight on them turns

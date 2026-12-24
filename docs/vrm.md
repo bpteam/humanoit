@@ -16,6 +16,10 @@
 
 The desktop file favors looks over size. A groom of 20,000 curly hairs takes about 2.5 million triangles and 100 MB. Turn on MSAA in the viewer and draw at a pixel ratio of 2, because single hairs are thinner than a pixel. For weaker devices export the phone version.
 
+VRM cannot store shaders or lights, so the export bakes what the editor computes. Hair gets its shading under the current lights of the project as plain color and is not lit again (`KHR_materials_unlit`): it does not darken in a dark scene, and its highlights stay in place when the head turns. Woven cloth keeps the editor's weak highlight. The desktop file uses skin tiles of at least 4096 px, even if a smaller size is set.
+
+The lights themselves go into the glTF extension `MOVIVA_avatar`, as `presentation.render`: no tone mapping, ambient, key, fill and rim light with positions relative to the point they look at, and the shadow strength. Moviva applies it. In another viewer set the same lights to get the look of the editor.
+
 The bite and the lip thickness set under **Raw rig controls** stay in the neutral face, other saved expressions do not. Teeth and tongue get darker with depth, as in the editor, because most viewers cast no shadow into the mouth. Skin hidden under opaque clothing is removed, so it cannot show through when a joint bends. Everything else in the desktop version keeps its full geometry, teeth included. The phone version has fewer triangles, fewer springs and 1024 px skin tiles. Hands keep every triangle, watches and jewelry most of theirs.
 
 Both files pack their geometry with `EXT_meshopt_compression`, which removes no vertices and lets 4096 px skin tiles fit. The viewer needs a meshopt decoder: `new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)`. Programs without one cannot open the file.
