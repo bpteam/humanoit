@@ -12,7 +12,7 @@ import {viewerLight} from '../../src/vrm/light.js'
 import {compressGlb} from '../../src/vrm/compress.js'
 import {chunks,writeGlb} from '../../src/rig/sparse.js'
 import {MeshoptDecoder} from 'meshoptimizer/meshopt_decoder.module.js'
-import {clothSprings,faceBalls,necklace,withBreast,slack,smoothWeights,springExtension,swing} from '../../src/vrm/springs.js'
+import {armCaps,capTurn,liningRows,liningShape,liningWeights,clothSprings,faceBalls,necklace,withBreast,slack,smoothWeights,springExtension,swing} from '../../src/vrm/springs.js'
 import {simplify,strandMesh,shadeScalp} from '../../src/vrm/strands.js'
 import {N,stride,guides} from '../../src/hair-studio/curves.js'
 
@@ -141,6 +141,51 @@ test('a breast joint never takes the place of an arm',()=>{
     near(rows.reduce((n,[,v])=>n+v,0),1)
     near(sum.get(3),.2*(1-w))
     near(sum.get(4),.15*(1-w))
+  }
+})
+
+test('a sleeve cap points down the arm but does not roll with it',()=>{
+  const [root,shoulder,upper,lower]=['Hips','LeftShoulder','LeftUpperArm','LeftLowerArm'].map(name=>Object.assign(new T.Bone(),{name}))
+  root.add(shoulder);shoulder.add(upper);upper.add(lower)
+  shoulder.position.set(.05,1.4,0);upper.position.set(.12,0,0);lower.position.set(.28,0,0)
+  root.updateMatrixWorld(true)
+  const bones=[root,shoulder,upper,lower],sources=new Map(bones.map(b=>[b,b.name]))
+  const pose=new Map(bones.map(b=>[b.name,b.matrixWorld.clone()]))
+  // Bound with the arm lowered.
+  upper.rotation.z=-.8
+  root.updateMatrixWorld(true)
+  const geometry=new T.PlaneGeometry(.4,.05,20,1).applyMatrix4(new T.Matrix4().makeTranslation(.18,0,0).premultiply(upper.matrixWorld))
+  const mesh=skinned(geometry,bones,()=>[2]),out=new T.Group().add(root,mesh)
+  const [cap]=armCaps(out,name=>bones.find(b=>b.name===name),pose,sources),id=mesh.skeleton.bones.indexOf(cap.node)
+  assert.equal(id,4)
+  const share=i=>[0,1,2,3].reduce((n,j)=>n+(geometry.attributes.skinIndex.array[4*i+j]===id?geometry.attributes.skinWeight.array[4*i+j]:0),0)
+  near(share(0),1)
+  near(share(20),0)
+  // What a viewer computes from the resting T-pose gives the bind pose back.
+  const aim=()=>capTurn(cap,lower.getWorldPosition(new T.Vector3()).sub(upper.getWorldPosition(new T.Vector3())).normalize())
+  near(aim().angleTo(cap.node.quaternion),0,1e-3)
+  const before=aim()
+  upper.quaternion.multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),1.4))
+  root.updateMatrixWorld(true)
+  near(aim().angleTo(before),0,1e-3)
+})
+
+test('a lining moves with the cloth above it',()=>{
+  const top=new T.PlaneGeometry(1,1,4,4),under=new T.PlaneGeometry(.9,.9,7,7).translate(0,0,-.001)
+  const mesh=skinned(mergeGeometries([top,under],true),[new T.Bone(),new T.Bone()],()=>[0])
+  mesh.material=['body','lining'].map(name=>Object.assign(new T.MeshStandardMaterial(),{name}))
+  const {position,skinIndex,skinWeight}=mesh.geometry.attributes,cloth=top.attributes.position.count
+  for(let i=0;i<cloth;i++){
+    const w=position.getX(i)+.5
+    skinIndex.setXYZW(i,0,1,0,0);skinWeight.setXYZW(i,1-w,w,0,0)
+  }
+  liningWeights(mesh)
+  const delta=Float32Array.from({length:3*position.count},(_,k)=>k<3*cloth&&k%3===2?position.getX(Math.floor(k/3)):0)
+  const shape=liningShape(delta,liningRows(mesh))
+  for(let i=cloth;i<position.count;i++){
+    const w=[0,1,2,3].reduce((sum,j)=>sum+(skinIndex.array[4*i+j]===1?skinWeight.array[4*i+j]:0),0)
+    near(w,position.getX(i)+.5,1e-5)
+    near(shape[3*i+2],position.getX(i),1e-5)
   }
 })
 

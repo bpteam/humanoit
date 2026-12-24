@@ -54,7 +54,9 @@ export function periocular(data,finish){
     }
     return true
   }
-  return {tint,update}
+  // Skin that unrolls when the eye closes, as [vertex, share] pairs.
+  const upperLid=()=>rows.map(({i,mask})=>[i/3,smooth(0,.35,mask)*smooth(1,5,anchor[i+1]*1000-1608)])
+  return {tint,update,upperLid}
 }
 
 // Fine bands live on the neutral skin, so the same tissue stays glossy

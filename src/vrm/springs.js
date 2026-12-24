@@ -40,6 +40,45 @@ function follower(parent,source,name,weight,constraints){
   return node
 }
 
+// Turning the forearm up also rolls the upper arm around its own length. At the
+// shoulder that wrings a sleeve off its seam. Each cap is a joint that points
+// down the arm but never rolls, and it takes over towards the shoulder. The aim
+// swings from the resting T-pose, so the bind pose is one such swing away.
+export function armCaps(out,bone,pose,sources){
+  const caps=[]
+  for(const side of ['Left','Right']){
+    const [shoulder,upper,lower]=['Shoulder','UpperArm','LowerArm'].map(part=>bone(side+part)),node=new T.Bone()
+    if(!shoulder||!upper||!lower)continue
+    node.name=side+'ArmCap'
+    const at=b=>new T.Vector3().setFromMatrixPosition(pose.get(sources.get(b)))
+    const turn=q=>q.setFromRotationMatrix(pose.get(sources.get(shoulder))).invert()
+    const rest=at(lower).sub(at(upper)).applyQuaternion(turn(new T.Quaternion())).normalize()
+    const a=world(upper),b=world(lower),axis=b.clone().sub(a),length=axis.length()
+    const dir=axis.clone().applyQuaternion(shoulder.getWorldQuaternion(new T.Quaternion()).invert()).normalize()
+    const cap={node,shoulder,upper,lower,rest,base:new T.Quaternion().setFromUnitVectors(new T.Vector3(1,0,0),rest)}
+    node.position.copy(shoulder.worldToLocal(a.clone()))
+    node.quaternion.copy(capTurn(cap,dir))
+    shoulder.add(node)
+    node.updateWorldMatrix(false,false)
+    out.traverse(mesh=>{
+      if(!mesh.isSkinnedMesh)return
+      const {geometry}=mesh,{position}=geometry.attributes,p=new T.Vector3()
+      const rolls=new Set(mesh.skeleton.bones.flatMap((b,i)=>b===upper||b.parent===upper&&b!==lower&&!sources.has(b)?[i]:[]))
+      let id
+      for(let i=0;i<position.count;i++){
+        const share=1-smooth(.1,.9,p.fromBufferAttribute(position,i).sub(a).dot(axis)/length**2),rows=readRow(geometry,i,1)
+        if(!share||!rows.some(([j])=>rolls.has(j)))continue
+        id??=extend(mesh,[node])[0]
+        writeRow(geometry,i,rows.flatMap(([j,w])=>rolls.has(j)?[[j,w*(1-share)],[id,w*share]]:[[j,w]]))
+      }
+    })
+    caps.push(cap)
+  }
+  return caps
+}
+// Rotation of a cap inside the shoulder for an arm direction in that space.
+export const capTurn=({rest,base},dir)=>new T.Quaternion().setFromUnitVectors(rest,dir).multiply(base)
+
 // Rows are [joint, weight] pairs. Keep the strongest four.
 function writeRow(geometry,i,rows){
   const sum=new Map()
@@ -658,6 +697,36 @@ export function smoothWeights(mesh,passes=6){
     for(let j=0;j<joints;j++)if(at(i,j)>0)row.push([j,at(i,j)])
     writeRow(geometry,i,row)
   }
+}
+
+// A lining lies a millimeter under its cloth. With weights and pose shapes of
+// its own it comes through when an arm goes up, so it takes those of the cloth.
+// Rows are [lining vertex, three cloth vertices, their shares].
+export function liningRows(mesh){
+  const {geometry}=mesh,{position}=geometry.attributes,lining=new Set(),cloth=[]
+  for(const {start,count,materialIndex} of geometry.groups){
+    const name=[mesh.material].flat()[materialIndex]?.name??''
+    const ids=geometry.index.array.subarray(start,start+count)
+    if(/^lining$/i.test(name))ids.forEach(i=>lining.add(i))
+    else if(/^body$/i.test(name))cloth.push(...ids)
+  }
+  if(!lining.size||!cloth.length)return []
+  const surface=new T.BufferGeometry().setAttribute('position',position).setIndex(cloth)
+  const bvh=new MeshBVH(surface),index=surface.index.array,p=new T.Vector3(),corner=k=>new T.Vector3().fromBufferAttribute(position,k)
+  return [...lining].map(i=>{
+    const {point,faceIndex}=bvh.closestPointToPoint(p.fromBufferAttribute(position,i)),ids=[0,1,2].map(k=>index[3*faceIndex+k])
+    const shares=T.Triangle.getBarycoord(point,...ids.map(corner),new T.Vector3())
+    return [i,ids,shares?shares.toArray():[1,0,0]]
+  })
+}
+export function liningWeights(mesh){
+  const rows=liningRows(mesh).map(([i,ids,shares])=>[i,ids.flatMap((id,k)=>readRow(mesh.geometry,id,shares[k]))])
+  for(const [i,row] of rows)writeRow(mesh.geometry,i,row)
+}
+export function liningShape(delta,rows){
+  const out=delta.slice()
+  for(const [i,ids,shares] of rows)for(let k=0;k<3;k++)out[3*i+k]=ids.reduce((sum,id,j)=>sum+shares[j]*delta[3*id+k],0)
+  return out
 }
 
 // The live cloth follows its nearest skin too, so its pose shapes tear the rim

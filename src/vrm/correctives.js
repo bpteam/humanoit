@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {fitDirections} from './pose.js'
-import {smoothShape} from './springs.js'
+import {capTurn,liningRows,liningShape,smoothShape} from './springs.js'
 
 // The editor reshapes shoulders and chest for every arm pose with helper
 // joints. A VRM humanoid has none, so each arm direction below stores the
@@ -48,7 +48,7 @@ export function unskinned(geometry,posed,moves){
 
 // Reads every pose from the live figure, clothes included, and restores it.
 // The shapes travel as vertex attributes until all geometry work is done.
-export async function sampleArms({ctx,state,resting,body,garments,sources,progress}){
+export async function sampleArms({ctx,state,resting,body,garments,sources,caps=[],progress}){
   const {stage}=ctx,{figure}=stage,root=ctx.runtime.root,names=root.jointNames,ids=new Map(names.map((n,i)=>[n,i]))
   const evaluate=(angles,bodyStateOnly)=>ctx.fitIdentity(false,{...state,angles},{bodyStateOnly})
   const joint=(m,name)=>new T.Vector3().fromArray(m.joints,3*ids.get(name))
@@ -66,7 +66,7 @@ export async function sampleArms({ctx,state,resting,body,garments,sources,progre
   for(const mesh of garments){
     const rest=mesh.geometry.attributes.position.array
     const source=objects.find(o=>o.geometry.attributes.position?.count===rest.length/3&&furthest(positions(o,local(o)),rest)<1e-4)
-    if(source)parts.push({mesh,read:()=>positions(source,local(source))})
+    if(source)parts.push({mesh,lining:liningRows(mesh),read:()=>positions(source,local(source))})
     else console.warn('No pose correctives for '+mesh.name)
   }
   const off=furthest(parts[0].read(),body.geometry.attributes.position.array)
@@ -75,6 +75,8 @@ export async function sampleArms({ctx,state,resting,body,garments,sources,progre
   for(const part of parts){
     part.mesh.skeleton.bones[0].updateWorldMatrix(true,false)
     part.bones=part.mesh.skeleton.bones.map(bone=>{
+      const cap=caps.find(c=>c.node===bone)
+      if(cap)return {cap,k:ids.get(sources.get(cap.upper)),bind:bone.matrixWorld.clone().invert()}
       let owner=bone
       while(owner&&!ids.has(sources.get(owner)))owner=owner.parent
       if(!owner)throw Error('No body joint for “'+bone.name+'”.')
@@ -103,13 +105,18 @@ export async function sampleArms({ctx,state,resting,body,garments,sources,progre
       },[...id==='Down'?[[{joint:'clavicle'+suffix,to:upper,dir:relaxed[side+'Shoulder']}]]:[],[{joint:upper,to:lower,dir}]],{passes:6})
       if(!(degrees<3))throw Error('Could not pose the '+side+' arm for “'+id+'”.')
       const m=evaluate(angles,false)
-      const move=({k,bind})=>new T.Matrix4().compose(new T.Vector3().fromArray(m.joints,3*k),
-          new T.Quaternion().fromArray(m.rotations,4*k).normalize(),new T.Vector3(1,1,1)).multiply(bind)
+      const turn=k=>new T.Quaternion().fromArray(m.rotations,4*k).normalize()
+      const aimed=cap=>{
+        const shoulder=turn(ids.get(sources.get(cap.shoulder)))
+        const dir=joint(m,sources.get(cap.lower)).sub(joint(m,sources.get(cap.upper))).applyQuaternion(shoulder.clone().invert()).normalize()
+        return shoulder.multiply(capTurn(cap,dir))
+      }
+      const move=({k,bind,cap})=>new T.Matrix4().compose(new T.Vector3().fromArray(m.joints,3*k),cap?aimed(cap):turn(k),new T.Vector3(1,1,1)).multiply(bind)
       driver.poses.push({expression:expression(side,id),direction:direction(m)})
       stage.update(m,{...state.look,shade:'studio'},false)
-      for(const {mesh,read,bones} of parts){
+      for(const {mesh,read,bones,lining} of parts){
         const exact=unskinned(mesh.geometry,read(),bones.map(move))
-        const delta=mesh===body?exact:smoothShape(mesh.geometry,exact)
+        const delta=mesh===body?exact:liningShape(smoothShape(mesh.geometry,exact),lining)
         if(delta.some(Boolean))mesh.geometry.setAttribute(attribute(expression(side,id)),new T.BufferAttribute(delta,3))
       }
     }

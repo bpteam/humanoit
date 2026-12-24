@@ -93,6 +93,17 @@ export function createPortrait(data,closure,lashShadow){
     skin.update(head,true)
     return skin.tint
   }
+  // A texture cannot follow a blink. Shade from the open crease would stay on
+  // the closed lid as a gray patch, so the upper lid keeps little of it.
+  function blinkSkin(shade){
+    const tint=socket.tint.slice(),clear=shade.slice()
+    for(const [i,mask] of socket.upperLid()){
+      const share=.9*mask
+      for(let k=0;k<3;k++)tint[3*i+k]+=share*(finish.tint[3*i+k]-tint[3*i+k])
+      for(let k=0;k<2;k++)clear[4*i+k]+=share*(1-clear[4*i+k])
+    }
+    return {tint,shade:clear}
+  }
   function dispose(){
     surfaces.dispose();articulate.dispose()
     groom.dispose()
@@ -114,6 +125,6 @@ export function createPortrait(data,closure,lashShadow){
     for(const key of eyeKeys)current.options[key]=look[key]
     eye.update(current.frame,current.options,current.head)
   }
-  return {group,face,hair:classic,creatorHair:groom.group,tint:socket.tint,bareTint,update,moveEyes,previewEyes,dispose,
+  return {group,face,hair:classic,creatorHair:groom.group,tint:socket.tint,bareTint,blinkSkin,update,moveEyes,previewEyes,dispose,
     get faceFidelity(){return current?.options.faceFidelity===true}}
 }

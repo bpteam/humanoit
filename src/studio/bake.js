@@ -86,6 +86,13 @@ export function bakeOutfit(stage,geometry,resolution=2048,{tile=null,onGroom,pro
     if(tint)uvMesh.setAttribute('pigment',expandAttribute(new T.BufferAttribute(tint,3),body.baseIndex))
     uniforms.lashShadow={value:0}
   }
+  // Files for live viewers blink with this one texture.
+  if(reflections&&stage.look.faceFidelity&&figure.portrait){
+    const {tint,shade}=figure.portrait.blinkSkin(surface.attributes.shade.array)
+    if(stage.look.fiberOutput!=='none')uvMesh.setAttribute('pigment',expandAttribute(new T.BufferAttribute(tint,3),body.baseIndex))
+    uvMesh.setAttribute('shade',expandAttribute(new T.BufferAttribute(shade,4),body.baseIndex))
+    uniforms.eyeClosure={value:new T.Vector2(1,1)}
+  }
   const mat=new T.ShaderMaterial({
     uniforms,depthTest:false,depthWrite:false,side:T.DoubleSide,
     vertexShader:(visibility?'attribute float fiberAccess;\n':'')+(body.tileUV?'attribute vec2 paintUV;\n':'')+surface.attrs+`

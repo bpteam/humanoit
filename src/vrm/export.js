@@ -12,7 +12,7 @@ import {expressionTable,mouthCloseShape,restingShape} from './expressions.js'
 import {sampleArms,finishCorrectives,extensionName} from './correctives.js'
 import {strandMesh,shadeScalp} from './strands.js'
 import {hairLight,viewerLight,lookExtension} from './light.js'
-import {hairSprings,breastSprings,clothSprings,bodyColliders,smoothWeights,springExtension} from './springs.js'
+import {armCaps,liningWeights,hairSprings,breastSprings,clothSprings,bodyColliders,smoothWeights,springExtension} from './springs.js'
 
 export const vrmTargets={
   desktop:{hair:{chains:24,joints:4,soft:true,strands:{}},cloth:{sectors:12},minTextureSize:4096,compress:true},
@@ -70,7 +70,7 @@ function tPose(ctx,neutral){
 }
 // The skin stays bound in the A-pose, where clothes fit best and lowered arms
 // stay close to the bind. Only the resting joints move to the T-pose.
-function restInTPose(bones,pose,sources,lift){
+function restInTPose(bones,caps,pose,sources,lift){
   for(const bone of bones){
     const target=pose.get(sources.get(bone))
     target.elements[13]+=lift
@@ -78,6 +78,11 @@ function restInTPose(bones,pose,sources,lift){
     bone.parent.matrixWorld.clone().invert().multiply(target).decompose(bone.position,bone.quaternion,bone.scale)
     bone.scale.set(1,1,1)
     bone.updateMatrixWorld(true)
+  }
+  for(const {node,upper,base} of caps){
+    node.position.copy(upper.position)
+    node.quaternion.copy(base)
+    node.updateMatrixWorld(true)
   }
 }
 
@@ -121,8 +126,11 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
       const colliders=bodyColliders(body.geometry,bones,bone)
       const springs=clothSprings(out,body.geometry,bone,budget.cloth,constraints)
       springs.push(...breastSprings(out,bone('UpperChest'),apexes,physics))
+      const caps=armCaps(out,bone,pose,sources)
+      for(const {node,lower} of caps)constraints.push({node,source:lower,aim:'PositiveX'})
+      for(const mesh of worn)liningWeights(mesh)
       // After the springs: they change the skin weights these shapes correct.
-      correctives=await sampleArms({ctx,state,resting:project.pose==='relaxed'?project:null,body,garments:worn,sources,progress})
+      correctives=await sampleArms({ctx,state,resting:project.pose==='relaxed'?project:null,body,garments:worn,sources,caps,progress})
       const hair=out.getObjectByName('Baked hair cards')
       if(hair&&studio?.locks){
         const {cards,clusters,rig}=studio.locks
@@ -180,7 +188,7 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
       // VRM characters stand on zero. Shoe soles reach slightly below the feet.
       let floor=Infinity
       out.traverse(o=>{if(o.isSkinnedMesh)floor=Math.min(floor,new T.Box3().setFromBufferAttribute(o.geometry.attributes.position).min.y)})
-      restInTPose(bones,pose,sources,-floor)
+      restInTPose(bones,caps,pose,sources,-floor)
     }
     const plugin=writer=>({afterParse(){
       const {json}=writer,index=node=>writer.nodeMap.get(node)
@@ -193,9 +201,9 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
         [extensionName]:correctives,
         VRMC_springBone:physicsBlock(index),
         [lookExtension]:{version:1,presentation:{render:viewerLight(ctx.stage.light)}}}
-      for(const {node,source,weight} of constraints){
+      for(const {node,source,weight,aim} of constraints){
         const definition=json.nodes[index(node)]
-        definition.extensions={...definition.extensions,VRMC_node_constraint:{specVersion:'1.0',constraint:{rotation:{source:index(source),weight}}}}
+        definition.extensions={...definition.extensions,VRMC_node_constraint:{specVersion:'1.0',constraint:aim?{aim:{source:index(source),aimAxis:aim,weight:1}}:{rotation:{source:index(source),weight}}}}
         writer.extensionsUsed.VRMC_node_constraint=true
       }
       writer.extensionsUsed[lookExtension]=writer.extensionsUsed[extensionName]=writer.extensionsUsed.VRMC_vrm=writer.extensionsUsed.VRMC_springBone=true
