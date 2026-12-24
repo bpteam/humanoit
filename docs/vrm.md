@@ -14,9 +14,11 @@
 | Necklaces | The front of a thin metal chain swings with its pendant. A collider under the skin keeps it off the chest |
 | Earrings | Hoops and drops swing from the ear lobe. Studs stay still |
 
-The desktop file favors looks over size. A groom of 20,000 curly hairs takes about 2.5 million triangles and 100 MB. Turn on MSAA in the viewer, because single hairs are thinner than a pixel. For weaker devices export the phone version.
+The desktop file favors looks over size. A groom of 20,000 curly hairs takes about 2.5 million triangles and 100 MB. Turn on MSAA in the viewer and draw at a pixel ratio of 2, because single hairs are thinner than a pixel. For weaker devices export the phone version.
 
-The bite and the lip thickness set under **Raw rig controls** stay in the neutral face, other saved expressions do not. Teeth and tongue get darker with depth, as in the editor, because most viewers cast no shadow into the mouth. Skin hidden under opaque clothing is removed, so it cannot show through when a joint bends. Everything else in the desktop version keeps its full geometry, teeth included. The phone version has fewer triangles, fewer springs and 1024 px skin tiles.
+The bite and the lip thickness set under **Raw rig controls** stay in the neutral face, other saved expressions do not. Teeth and tongue get darker with depth, as in the editor, because most viewers cast no shadow into the mouth. Skin hidden under opaque clothing is removed, so it cannot show through when a joint bends. Everything else in the desktop version keeps its full geometry, teeth included. The phone version has fewer triangles, fewer springs and 1024 px skin tiles. Hands keep every triangle, watches and jewelry most of theirs.
+
+Both files pack their geometry with `EXT_meshopt_compression`, which removes no vertices and lets 4096 px skin tiles fit. The viewer needs a meshopt decoder: `new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)`. Programs without one cannot open the file.
 
 Update the model every frame with `vrm.update(delta)`. Springs, expressions and the skirt constraints all run there.
 

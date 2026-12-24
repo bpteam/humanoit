@@ -23,14 +23,26 @@ export function subset(geometry,ids,{morphs=true,groups=[]}={}){
 }
 
 // Each material keeps its own border, so seams between them stay closed. The
-// error is a share of the size of the mesh, or meters if absolute.
-export async function simplified(geometry,ratio,error=.01,absolute=false){
+// error is a share of the size of the mesh, or meters if absolute. A relative
+// one counts normals too: large triangles break up a highlight long before the
+// shape moves. Skin that mostly follows the bones in fine keeps every triangle.
+export async function simplified(geometry,ratio,error=.01,absolute=false,fine=new Set()){
   await MeshoptSimplifier.ready
   const source=Uint32Array.from(geometry.index.array),position=Float32Array.from(geometry.attributes.position.array)
-  const ids=[],groups=[]
+  const normal=Float32Array.from(geometry.attributes.normal.array),lock=new Uint8Array(position.length/3)
+  const {skinIndex,skinWeight}=geometry.attributes,ids=[],groups=[]
+  if(fine.size)for(let i=0;i<lock.length;i++){
+    let weight=0
+    for(let k=0;k<4;k++)if(fine.has(skinIndex.getComponent(i,k)))weight+=skinWeight.getComponent(i,k)
+    lock[i]=weight>.5
+  }
   for(const {start,count,materialIndex} of geometry.groups.length?geometry.groups:[{start:0,count:source.length}]){
-    const part=source.slice(start,start+count),target=Math.max(3,Math.floor(count*ratio/3)*3)
-    const [result]=MeshoptSimplifier.simplify(part,position,3,target,error,absolute?['LockBorder','ErrorAbsolute']:['LockBorder'])
+    const part=source.slice(start,start+count)
+    let kept=0
+    for(let i=0;i<count;i+=3)if(lock[part[i]]&&lock[part[i+1]]&&lock[part[i+2]])kept+=3
+    const target=Math.max(3,3*Math.floor((kept+(count-kept)*ratio)/3)),weight=absolute?0:.5
+    const [result]=MeshoptSimplifier.simplifyWithAttributes(part,position,3,normal,3,[weight,weight,weight],lock,target,error,
+      absolute?['LockBorder','ErrorAbsolute']:['LockBorder'])
     const from=ids.length
     for(const id of result.length?result:part)ids.push(id)
     if(geometry.groups.length)groups.push({start:from,count:ids.length-from,materialIndex})
@@ -220,4 +232,26 @@ export function bakeShape(mesh,name){
     mesh.morphTargetDictionary=Object.fromEntries(names.map(([n],i)=>[n,i]))
   }
   mesh.morphTargetInfluences?.splice(index,1)
+}
+
+// Viewers cannot widen a hair to a whole pixel and fade it, as the editor does,
+// so thin ones break into dots. Do it once here: wider hairs, as much clearer.
+export function softFibers(root,widen=2.2){
+  for(const [name,ring] of [['Articulated lashes',2],['Fitted brow fibers',4]])root.traverse(mesh=>{
+    if((mesh.material?.name||mesh.name)!==name)return
+    const {position,color}=mesh.geometry.attributes
+    if(color?.itemSize!==4||position.count%ring)return
+    const center=new T.Vector3(),p=center.clone()
+    for(let i=0;i<position.count;i+=ring){
+      center.set(0,0,0)
+      for(let k=0;k<ring;k++)center.addScaledVector(p.fromBufferAttribute(position,i+k),1/ring)
+      for(let k=0;k<ring;k++){
+        p.fromBufferAttribute(position,i+k).sub(center).multiplyScalar(widen).add(center)
+        position.setXYZ(i+k,p.x,p.y,p.z)
+        color.setW(i+k,color.getW(i+k)/widen)
+      }
+    }
+    mesh.material.transparent=true
+    position.needsUpdate=color.needsUpdate=true
+  })
 }

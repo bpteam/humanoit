@@ -6,15 +6,16 @@ import {gameRigProfiles} from '../rig/game.js'
 import {withBakedHair} from '../hair-studio/bake.js'
 import {physicsSettings} from '../epic/breasts.js'
 import {fitTPose} from './pose.js'
-import {bakeShape,hideCovered,shadeMouth,lowerArch,dull,sinkLining,dullFibers,wetEyes,simplified,splitFace} from './geometry.js'
+import {bakeShape,hideCovered,shadeMouth,lowerArch,dull,sinkLining,dullFibers,wetEyes,simplified,splitFace,softFibers} from './geometry.js'
+import {compressGlb} from './compress.js'
 import {expressionTable,mouthCloseShape,restingShape} from './expressions.js'
 import {sampleArms,finishCorrectives,extensionName} from './correctives.js'
 import {strandMesh,shadeScalp} from './strands.js'
 import {hairSprings,breastSprings,clothSprings,bodyColliders,smoothWeights,springExtension} from './springs.js'
 
 export const vrmTargets={
-  desktop:{hair:{chains:24,joints:4,soft:true,strands:{}},cloth:{sectors:12}},
-  mobile:{hair:{chains:10,joints:3,strands:{share:.25,limit:.0006,reach:.025}},cloth:{sectors:8},teeth:.05,ratio:.35,face:.5,textureSize:1024}
+  desktop:{hair:{chains:24,joints:4,soft:true,strands:{}},cloth:{sectors:12},compress:true},
+  mobile:{hair:{chains:10,joints:3,strands:{share:.25,limit:.0006,reach:.025}},cloth:{sectors:8},teeth:.05,ratio:.35,face:.5,textureSize:1024,compress:true}
 }
 
 const human=name=>name[0].toLowerCase()+name.slice(1)
@@ -153,12 +154,14 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
       }
       dullFibers(out)
       wetEyes(['Left eye','Right eye'].map(n=>out.getObjectByName(n)).filter(o=>o?.isMesh))
+      softFibers(out)
       if(budget.ratio){
         out.traverse(o=>{
           // Refraction costs a second pass over the scene in every frame.
           for(const mat of [o.material??[]].flat())if(mat.transmission)mat.transmission=0
         })
-        torso.geometry=await simplified(torso.geometry,budget.ratio)
+        const hands=new Set(bones.flatMap((b,i)=>/Hand|Thumb|Index|Middle|Ring|Little/.test(b.name)?i:[]))
+        torso.geometry=await simplified(torso.geometry,budget.ratio,.01,false,hands)
         for(const mesh of garments){
           sinkLining(mesh)
           // Jewelry is small and thin: a chain breaks up long before it saves much.
@@ -194,8 +197,11 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
       }
       writer.extensionsUsed[extensionName]=writer.extensionsUsed.VRMC_vrm=writer.extensionsUsed.VRMC_springBone=true
     }})
-    return await withBakedHair(ctx,()=>glb(ctx.stage,name,Math.min(ctx.resolution||2048,budget.textureSize??Infinity),
+    const bytes=await withBakedHair(ctx,()=>glb(ctx.stage,name,Math.min(ctx.resolution||2048,budget.textureSize??Infinity),
       {state,shapes,reflections:true,game:{profile:'godot'},prepare,plugin,progress}))
+    if(!budget.compress)return bytes
+    await progress('Compressing…')
+    return await compressGlb(bytes)
   }finally{strands?.mesh.dispose();ctx.draw();ctx.repaint()}
 }
 

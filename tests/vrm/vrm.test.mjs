@@ -7,7 +7,10 @@ import {expressionNames} from '../../src/character/expressions.js'
 import {arkitNames,mouthCloseShape,presets,expressionTable,restingFace} from '../../src/vrm/expressions.js'
 import {fitDirections,fitTPose} from '../../src/vrm/pose.js'
 import {finishCorrectives,unskinned} from '../../src/vrm/correctives.js'
-import {bakeShape,hideCovered,lowerArch,shadeMouth,simplified,sinkLining,splitFace} from '../../src/vrm/geometry.js'
+import {bakeShape,hideCovered,lowerArch,shadeMouth,simplified,sinkLining,splitFace,softFibers} from '../../src/vrm/geometry.js'
+import {compressGlb} from '../../src/vrm/compress.js'
+import {chunks,writeGlb} from '../../src/rig/sparse.js'
+import {MeshoptDecoder} from 'meshoptimizer/meshopt_decoder.module.js'
 import {clothSprings,necklace,slack,smoothWeights,springExtension,swing} from '../../src/vrm/springs.js'
 import {simplify,strandMesh,shadeScalp} from '../../src/vrm/strands.js'
 import {N,stride,guides} from '../../src/hair-studio/curves.js'
@@ -411,4 +414,60 @@ test('a lining sinks towards the body and stays sewn to the edge of the cloth',(
     deepest=Math.max(deepest,z)
   }
   near(deepest,.004,1e-5)
+})
+
+test('phone simplification thins the skin but keeps every triangle of a hand',async()=>{
+  // The right half follows bone 1, which stands for a hand.
+  const {geometry}=skinned(new T.SphereGeometry(1,64,48),[new T.Bone(),new T.Bone()])
+  const {position,skinIndex}=geometry.attributes
+  for(let i=0;i<position.count;i++)skinIndex.setX(i,position.getX(i)>0?1:0)
+  const inHand=g=>{let n=0;for(let i=0;i<g.index.count;i+=3)if([0,1,2].every(k=>g.attributes.skinIndex.getX(g.index.getX(i+k))===1))n++;return n}
+  const out=await simplified(geometry,.2,.05,false,new Set([1]))
+  assert.equal(inHand(out),inHand(geometry))
+  assert(out.index.count-3*inHand(out)<.5*(geometry.index.count-3*inHand(geometry)))
+})
+
+test('a compressed file decodes to the same mesh within 0.01 mm',async()=>{
+  const g=new T.SphereGeometry(1,40,30),n=g.attributes.position.count,shape=new Float32Array(9).fill(.0123456)
+  const data=[g.attributes.position.array,g.attributes.normal.array,Uint16Array.from(g.index.array),Uint16Array.of(3,8,40),shape,new Uint8Array(8).fill(7)]
+  const bufferViews=[]
+  let size=0
+  for(const a of data){bufferViews.push({buffer:0,byteOffset:size,byteLength:a.byteLength});size+=Math.ceil(a.byteLength/4)*4}
+  const bin=new Uint8Array(size)
+  data.forEach((a,i)=>bin.set(new Uint8Array(a.buffer,a.byteOffset,a.byteLength),bufferViews[i].byteOffset))
+  const packed=await compressGlb(writeGlb({asset:{version:'2.0'},buffers:[{byteLength:size}],bufferViews,images:[{bufferView:5}],
+    accessors:[{bufferView:0,componentType:5126,type:'VEC3',count:n,min:[-1,-1,-1],max:[1,1,1]},{bufferView:1,componentType:5126,type:'VEC3',count:n},
+      {bufferView:2,componentType:5123,type:'SCALAR',count:g.index.count},
+      {componentType:5126,type:'VEC3',count:n,sparse:{count:3,indices:{bufferView:3,componentType:5123},values:{bufferView:4}}}],
+    meshes:[{primitives:[{indices:2,attributes:{POSITION:0,NORMAL:1},targets:[{POSITION:3}]}]}]},bin))
+  const {json,bin:body}=chunks(packed)
+  assert(packed.length<.6*size)
+  assert.deepEqual(json.extensionsRequired,['EXT_meshopt_compression'])
+  await MeshoptDecoder.ready
+  const read=i=>{
+    const v=json.bufferViews[i],e=v.extensions?.EXT_meshopt_compression
+    if(!e)return body.slice(v.byteOffset,v.byteOffset+v.byteLength)
+    const out=new Uint8Array(e.count*e.byteStride)
+    MeshoptDecoder.decodeGltfBuffer(out,e.count,e.byteStride,body.subarray(e.byteOffset,e.byteOffset+e.byteLength),e.mode,e.filter)
+    return out
+  }
+  new Float32Array(read(0).buffer).forEach((v,i)=>near(v,data[0][i],1e-5))
+  new Float32Array(read(4).buffer).forEach((v,i)=>near(v,shape[i],1e-5))
+  assert.deepEqual([...new Uint16Array(read(3).buffer,0,3)],[3,8,40])
+  assert.deepEqual([...read(5)],[...data[5]])
+  // The encoder may rotate a triangle, never reorder or flip it.
+  const turn=(a,i)=>{const t=[a[i],a[i+1],a[i+2]],k=t.indexOf(Math.min(...t));return [...t.slice(k),...t.slice(0,k)].join()}
+  const index=new Uint16Array(read(2).buffer)
+  for(let i=0;i<index.length;i+=3)assert.equal(turn(index,i),turn(data[2],i))
+})
+
+test('soft lashes are wider and as much clearer around the same line',()=>{
+  const geometry=new T.BufferGeometry()
+  geometry.setAttribute('position',new T.Float32BufferAttribute([-1,0,0,1,0,0,-1,2,0,1,2,0],3))
+  geometry.setAttribute('color',new T.Float32BufferAttribute([0,0,0,1,0,0,0,1,0,0,0,.5,0,0,0,.5],4))
+  const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial({name:'Articulated lashes'}))
+  softFibers(new T.Group().add(mesh),2)
+  assert.deepEqual([...geometry.attributes.position.array],[-2,0,0,2,0,0,-2,2,0,2,2,0])
+  assert.deepEqual([0,1,2,3].map(i=>geometry.attributes.color.getW(i)),[.5,.5,.25,.25])
+  assert.equal(mesh.material.transparent,true)
 })
