@@ -12,6 +12,7 @@
 | Breasts | One spring on each side, tuned by the Dynamics settings |
 | Clothing | Springs on skirts, dresses and other hanging parts. The untucked hem, sleeves and collar points of a loose top lag behind the body, by no more than the room between cloth and skin allows. Fitted clothes follow the body |
 | Necklaces | The front of a thin metal chain swings with its pendant. A collider under the skin keeps it off the chest |
+| Earrings | Hoops and drops swing from the ear lobe. Studs stay still |
 
 The desktop file favors looks over size. A groom of 20,000 curly hairs takes about 2.5 million triangles and 100 MB. Turn on MSAA in the viewer, because single hairs are thinner than a pixel. For weaker devices export the phone version.
 

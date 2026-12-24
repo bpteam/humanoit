@@ -293,7 +293,7 @@ function dressed({room=.03}={}){
   }
   root.name='Hips';root.position.y=.95;root.updateMatrixWorld(true)
   const chest=bone('UpperChest',0,1.25),out=new T.Group()
-  bone('Neck',0,1.43,chest)
+  bone('Head',0,1.5,bone('Neck',0,1.43,chest))
   for(const [side,x] of [['Left',1],['Right',-1]]){
     bone(side+'UpperLeg',.09*x,.9)
     const arm=bone(side+'UpperArm',.17*x,1.38,chest),lower=bone(side+'LowerArm',.42*x,1.38,arm)
@@ -311,8 +311,8 @@ function dressed({room=.03}={}){
     out.add(m)
     return m
   }
-  const body=tube(.075,0,1.5),shirt=mesh(tube(.075+room,.85,1.42),'UpperChest','shirt')
-  return {out,body,shirt,bone:name=>bones.find(b=>b.name===name),bones}
+  const body=tube(.075,0,1.7),shirt=mesh(tube(.075+room,.85,1.42),'UpperChest','shirt')
+  return {out,body,shirt,mesh,bone:name=>bones.find(b=>b.name===name),bones}
 }
 const moved=({geometry:{attributes:{position,skinIndex,skinWeight}},skeleton},pattern)=>Array.from({length:position.count},(_,i)=>({y:position.getY(i),
   w:[0,1,2,3].reduce((sum,j)=>sum+(pattern.test(skeleton.bones[skinIndex.array[4*i+j]].name)?skinWeight.array[4*i+j]:0),0),
@@ -333,4 +333,44 @@ test('a fitted top gets no springs',()=>{
   const {out,body,bone}=dressed({room:.004})
   assert.equal(clothSprings(out,body,bone,{sectors:8},[]).filter(s=>s.name.startsWith('Cloth')).length,0)
   assert.equal(slack(.004),0)
+})
+
+test('a ball collider keeps its place among the capsules',()=>{
+  const root=new T.Bone(),tip=new T.Bone()
+  root.add(tip);tip.position.set(0,-.1,0);root.updateMatrixWorld(true)
+  const at=new T.Vector3(.052,-.1,0),ball={name:'ball',node:root,a:at,b:at,radius:.05}
+  const spring={name:'s',nodes:[root,tip],hitRadius:.001,stiffness:1,dragForce:.4,gravityPower:0}
+  const {springs,colliders}=springExtension([spring],[ball])(n=>[root,tip].indexOf(n))
+  assert.deepEqual(springs[0].colliderGroups,[0])
+  near(springs[0].joints[0].hitRadius,.001)
+  assert.deepEqual(colliders[0].shape,{sphere:{offset:[.052,-.1,0],radius:.05}})
+})
+
+const jewel=(...boxes)=>{
+  const list=boxes.map(([x,y,z,w,h,d])=>new T.BoxGeometry(w,h,d).translate(x,y,z)),geometry=new T.BufferGeometry()
+  const position=[],index=[]
+  for(const g of list){index.push(...Array.from(g.index.array,i=>i+position.length/3));position.push(...g.attributes.position.array)}
+  return geometry.setAttribute('position',new T.Float32BufferAttribute(position,3)).setIndex(index)
+}
+const swinging=boxes=>{
+  const {out,body,mesh,bone}=dressed(),worn=mesh(jewel(...boxes),'Head','jewel')
+  return {worn,springs:clothSprings(out,body,bone,{sectors:8},[]).filter(s=>s.name.includes('Earring'))}
+}
+// The tube is equally wide everywhere, its first ring of points is the ear.
+const lobe=1.7
+
+test('drop earrings swing from the lobe on both sides',()=>{
+  const drop=x=>[x,lobe-.02,0,.004,.03,.01],{worn,springs}=swinging([drop(.079),drop(-.079)])
+  assert.deepEqual(springs.map(s=>s.name),['LeftEarring2 1','RightEarring2 2'])
+  assert.deepEqual(springs.map(s=>s.colliders.length),[1,1])
+  const [top,end]=springs[0].nodes.map(n=>n.getWorldPosition(new T.Vector3()))
+  assert.ok(top.y>end.y);near(top.x,end.x);near(top.z,end.z)
+  for(const {w,total} of moved(worn,/Earring/)){near(w,1);near(total,1)}
+})
+
+test('studs, headphones and glasses do not swing',()=>{
+  assert.equal(swinging([[.079,lobe-.01,0,.004,.006,.006]]).springs.length,0)
+  const cup=x=>[x,lobe-.02,0,.02,.04,.05]
+  assert.equal(swinging([cup(.085),cup(-.085),[0,lobe+.1,0,.2,.01,.02]]).springs.length,0)
+  assert.equal(swinging([[0,lobe-.02,.08,.14,.03,.01]]).springs.length,0)
 })

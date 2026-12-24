@@ -349,6 +349,46 @@ export function necklace(id,meshes,bvh,chest,neck){
 // cloth lies on the skin, so a swing never carries it further than its own room.
 export const slack=(gap,from=.012,to=.05)=>smooth(from,to,gap)
 
+// The body capsules are far too coarse for something that rests on the skin: a
+// ball just below the skin keeps the jewel out of it.
+function support(name,node,tip,bvh,radius=.05){
+  const hit=bvh.closestPointToPoint(tip,{})
+  if(!hit)return []
+  const {index,attributes:{position}}=bvh.geometry,at=k=>new T.Vector3().fromBufferAttribute(position,index?index.getX(3*hit.faceIndex+k):3*hit.faceIndex+k)
+  const normal=new T.Triangle(at(0),at(1),at(2)).getNormal(new T.Vector3())
+  const center=tip.clone().addScaledVector(normal,-radius-.0012)
+  return [{name,node,a:center,b:center,radius}]
+}
+
+// Hoops and drops hang from the ear lobe as one stiff piece. Studs are too
+// short to swing. The ears are where the head is widest.
+function earrings(id,mesh,body,bvh,bone,neck){
+  const {position}=mesh.geometry.attributes,skin=body.attributes.position,p=new T.Vector3(),springs=[]
+  const parts=pieces(mesh.geometry).map(part=>({part,box:part.reduce((b,i)=>b.expandByPoint(p.fromBufferAttribute(position,i)),new T.Box3())}))
+  const ear=new T.Vector3()
+  for(let i=0;i<skin.count;i++)if(skin.getY(i)>neck+.05&&skin.getX(i)>ear.x&&skin.getX(i)<.13)ear.fromBufferAttribute(skin,i)
+  // The band of headphones or of a hairband joins both ears over the head.
+  if(!ear.x||parts.some(({box})=>box.min.x<-.4*ear.x&&box.max.x>.4*ear.x&&box.max.y>ear.y+.05))return springs
+  for(const side of [1,-1]){
+    const groups=[]
+    for(const {part,box} of parts){
+      const size=box.getSize(p)
+      if(Math.min(side*box.min.x,side*box.max.x)<.5*ear.x||size.x>.06||size.z>.06||box.max.y>ear.y+.025||box.max.y<neck+.02)continue
+      const near=groups.filter(g=>g.box.clone().expandByScalar(.002).intersectsBox(box)),joined={part:[...part,...near.flatMap(g=>g.part)],box:near.reduce((b,g)=>b.union(g.box),box.clone())}
+      groups.splice(0,groups.length,...groups.filter(g=>!near.includes(g)),joined)
+    }
+    for(const {part,box} of groups){
+      if(box.max.y-box.min.y<.012||box.max.y<ear.y-.06)continue
+      const middle=box.getCenter(new T.Vector3()),root=middle.clone().setY(box.max.y-.001),tip=middle.clone().setY(box.min.y)
+      if(bvh.closestPointToPoint(root,{})?.distance>.015)continue
+      const head=bone('Head'),name=(side>0?'Left':'Right')+'Earring'+id+'_'+(springs.length+1),nodes=chain(head,name,[root,tip]),[joint]=extend(mesh,nodes.slice(0,1))
+      for(const i of part)writeRow(mesh.geometry,i,[[joint,1]])
+      springs.push({name:name.replace('_',' '),nodes,hitRadius:.001,stiffness:.03,dragForce:.06,gravityPower:.1,colliders:support(name,head,tip,bvh)})
+    }
+  }
+  return springs
+}
+
 // Shirts and jackets: the hem, the sleeves and the collar points lag behind the
 // body by the room they have.
 function loose(id,meshes,bvh,bone,{hip,neck},{sectors},hemmed){
@@ -448,7 +488,8 @@ export function clothSprings(out,body,bone,budget,constraints){
     id++
     const skirt=hem(id,meshes,bvh,bone,{hip,leg},budget,constraints)
     springs.push(...skirt??meshes.flatMap((mesh,i)=>hanging(id+(i?'_'+i:''),mesh,bvh,neck.y)),
-      ...loose(id,meshes,bvh,bone,{hip,neck:neck.y},budget,skirt),...necklace(id,meshes,bvh,bone('UpperChest'),neck))
+      ...loose(id,meshes,bvh,bone,{hip,neck:neck.y},budget,skirt),...necklace(id,meshes,bvh,bone('UpperChest'),neck),
+      ...meshes.flatMap((mesh,i)=>earrings(id+(i?'_'+i:''),mesh,body,bvh,bone,neck.y)))
   }
   return springs
 }
