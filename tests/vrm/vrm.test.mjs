@@ -11,7 +11,7 @@ import {bakeShape,hideCovered,lowerArch,shadeMouth,simplified,sinkLining,splitFa
 import {compressGlb} from '../../src/vrm/compress.js'
 import {chunks,writeGlb} from '../../src/rig/sparse.js'
 import {MeshoptDecoder} from 'meshoptimizer/meshopt_decoder.module.js'
-import {clothSprings,necklace,slack,smoothWeights,springExtension,swing} from '../../src/vrm/springs.js'
+import {clothSprings,faceBalls,necklace,withBreast,slack,smoothWeights,springExtension,swing} from '../../src/vrm/springs.js'
 import {simplify,strandMesh,shadeScalp} from '../../src/vrm/strands.js'
 import {N,stride,guides} from '../../src/hair-studio/curves.js'
 
@@ -106,6 +106,43 @@ test('skin under opaque cloth goes, but its open edge and glass stay',()=>{
   assert.equal(hideCovered(body(),[glass]),0)
 })
 
+test('skin sinks away from an open edge without a step, and a chain leaves no trace',()=>{
+  const cloth=new T.PlaneGeometry(.5,1,10,10).translate(-.25,0,.01),chain=new T.PlaneGeometry(.4,.012,40,1).translate(.24,0,.004)
+  const mesh=skinned(new T.PlaneGeometry(1,1,200,200),[new T.Bone()])
+  hideCovered(mesh,[skinned(cloth,[new T.Bone()]),skinned(chain,[new T.Bone()])])
+  const {position}=mesh.geometry.attributes
+  let deepest=0
+  for(let i=0;i<position.count;i++){
+    if(position.getX(i)>.004)near(position.getZ(i),0,1e-4)
+    if(position.getX(i)>-.006)assert(position.getZ(i)>-.003,position.getX(i)+' '+position.getZ(i))
+    deepest=Math.min(deepest,position.getZ(i))
+  }
+  near(deepest,-.006,1e-4)
+})
+
+test('face colliders fill a head without leaving it',()=>{
+  const geometry=new T.SphereGeometry(.09,60,40),head=new T.Bone(),bvh=new MeshBVH(geometry,{indirect:true})
+  const balls=faceBalls(geometry,bvh,head)
+  assert(balls.length>3&&balls.length<=14)
+  for(const {a,radius} of balls)assert(a.length()+radius<.0905)
+  for(const y of [-.03,0,.05])for(const x of [-.05,0,.05]){
+    const p=new T.Vector3(x,y,Math.sqrt(.0081-x*x-y*y))
+    assert(balls.some(({a,radius})=>p.distanceTo(a)-radius<.006),p.toArray().join())
+  }
+})
+
+test('a breast joint never takes the place of an arm',()=>{
+  const [hips,chest,upper,shoulder,arm,breast]=Array.from({length:6},()=>new T.Bone()),bones=[hips,chest,upper,shoulder,arm,breast]
+  hips.add(chest);chest.add(upper);upper.add(shoulder,breast);shoulder.add(arm)
+  for(const w of [.01,.05,.2]){
+    const rows=withBreast([[1,.3*(1-w)],[2,.35*(1-w)],[3,.2*(1-w)],[4,.15*(1-w)]],5,w,bones).filter(([,v])=>v>1e-9),sum=new Map(rows)
+    assert(rows.length<=4)
+    near(rows.reduce((n,[,v])=>n+v,0),1)
+    near(sum.get(3),.2*(1-w))
+    near(sum.get(4),.15*(1-w))
+  }
+})
+
 test('cloth weights blend across a hard joint boundary and stay normalized',()=>{
   const geometry=new T.PlaneGeometry(1,.1,20,1),x=geometry.attributes.position
   const mesh=skinned(geometry,[new T.Bone(),new T.Bone()],i=>[x.getX(i)>0?1:0])
@@ -147,7 +184,7 @@ test('a metal necklace swings with its pendant and stays off the chest',()=>{
     mesh.material=[metalness,1,1].map(m=>new T.MeshStandardMaterial({metalness:m}))
     return mesh
   }
-  const mesh=make(1),[spring]=necklace(1,[mesh],body,chest,neck),{position,skinIndex,skinWeight}=mesh.geometry.attributes
+  const mesh=make(.45),[spring]=necklace(1,[mesh],body,chest,neck),{position,skinIndex,skinWeight}=mesh.geometry.attributes
   const moved=i=>[0,1,2,3].reduce((sum,j)=>sum+(skinIndex.array[4*i+j]===1?skinWeight.array[4*i+j]:0),0)
   for(let i=0;i<position.count;i++){
     if(position.getY(i)>1.5||position.getZ(i)<0)near(moved(i),0)
