@@ -5,6 +5,20 @@ import {poseRaw} from '../rig/pose-review.js'
 // exists only in the VRM file.
 export const arkitNames=[...expressionNames,'mouthClose']
 
+// Raw controls that fit the bite and the lips to a face, not a mood. Without
+// them the arches sit too high: the upper teeth hide, the lower ones stick out.
+export const restingFace=raw=>Object.fromEntries(Object.entries(raw??{}).filter(([key])=>
+  /^(CTRL_expressions\.)?(teeth|mouthLipsThi)/.test(key)&&raw[key]))
+export function restingShape(head,settings,raw){
+  const fit=restingFace(raw)
+  if(!Object.keys(fit).length)return null
+  const pose=head.previewPose(settings),rest=pose(poseRaw(head.rawControls,{})).slice()
+  const names=Object.fromEntries(Object.entries(fit).map(([key,v])=>[key.replace('CTRL_expressions.',''),v]))
+  const delta=pose(poseRaw(head.rawControls,names)).slice()
+  for(let i=0;i<delta.length;i++)delta[i]=Math.abs(delta[i]-rest[i])<1e-6?0:delta[i]-rest[i]
+  return {name:'restingFit',delta}
+}
+
 // ARKit closes the lips on top of an open jaw: jawOpen and mouthClose at equal
 // weights give a lowered jaw with sealed lips. Alone, the shape has no meaning.
 export function mouthCloseShape(head,settings){

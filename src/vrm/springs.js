@@ -132,7 +132,9 @@ export function hairSprings(out,head,cards,frames,groups,groom,{chains,joints,so
     const stops=Array.from({length:count+1},(_,i)=>Math.round(2+(N-3)*i/count))
     const nodes=chain(head,'Hair'+(c+1),stops.map(mean)),ids=layers.map(({mesh})=>extend(mesh,nodes.slice(0,-1)))[0]
     for(const lock of members)owner.set(lock,{stops,ids})
-    springs.push({name:'Hair '+(c+1),nodes,hitRadius:.012,stiffness:.5+1.8*stiffness,
+    // The runtime adds stiffness*dt metres per frame. Around 2 that is most of a
+    // short joint, so a head turn moved the tips by about 2 mm.
+    springs.push({name:'Hair '+(c+1),nodes,hitRadius:.012,stiffness:.15+.5*stiffness,
       dragForce:.25+.45*damping,gravityPower:.06*clamp(length/.3,0,1)})
   }
   // Every layer lists the same joints in the same order.

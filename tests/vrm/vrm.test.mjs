@@ -4,10 +4,10 @@ import * as T from 'three'
 import {MeshBVH} from 'three-mesh-bvh'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {expressionNames} from '../../src/character/expressions.js'
-import {arkitNames,mouthCloseShape,presets,expressionTable} from '../../src/vrm/expressions.js'
+import {arkitNames,mouthCloseShape,presets,expressionTable,restingFace} from '../../src/vrm/expressions.js'
 import {fitDirections,fitTPose} from '../../src/vrm/pose.js'
 import {finishCorrectives,unskinned} from '../../src/vrm/correctives.js'
-import {hideCovered,shadeMouth,splitFace} from '../../src/vrm/geometry.js'
+import {bakeShape,hideCovered,shadeMouth,splitFace} from '../../src/vrm/geometry.js'
 import {necklace,smoothWeights,springExtension} from '../../src/vrm/springs.js'
 import {simplify,strandMesh,shadeScalp} from '../../src/vrm/strands.js'
 import {N,stride,guides} from '../../src/hair-studio/curves.js'
@@ -259,4 +259,19 @@ test('the mouth darkens with depth and leaves the front teeth alone',()=>{
   geometry.setAttribute('color',new T.Float32BufferAttribute(Array(4).fill([.6,.2,.25]).flat(),3))
   shadeMouth(mesh)
   assert.ok(Math.abs(geometry.attributes.color.getY(0)-.2)<1e-6,'the tint of the gums stays')
+})
+
+test('the saved bite and lip fit stays in the mesh, a mood does not',()=>{
+  assert.deepEqual(restingFace({teethDownU:.25,mouthLipsThickDL:.5,mouthCornerPullL:.8,teethUpD:0}),{teethDownU:.25,mouthLipsThickDL:.5})
+  assert.deepEqual(restingFace(undefined),{})
+  const geometry=new T.BufferGeometry(),attribute=(...v)=>new T.BufferAttribute(new Float32Array(v),3)
+  geometry.setAttribute('position',attribute(1,2,3))
+  geometry.morphAttributes.position=[attribute(9,0,0),attribute(0,-1,0),attribute(0,0,5)]
+  geometry.morphTargetsRelative=true
+  const mesh=new T.Mesh(geometry)
+  mesh.morphTargetDictionary={jawOpen:0,restingFit:1,mouthClose:2};mesh.morphTargetInfluences=[0,0,0]
+  bakeShape(mesh,'restingFit')
+  assert.deepEqual([...geometry.attributes.position.array],[1,1,3])
+  assert.deepEqual(mesh.morphTargetDictionary,{jawOpen:0,mouthClose:1})
+  assert.equal(geometry.morphAttributes.position[1].getZ(0),5)
 })

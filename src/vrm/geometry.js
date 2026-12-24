@@ -113,3 +113,22 @@ export function hideCovered(mesh,garments,{reach=.03,margin=.022}={}){
   if(removed&&ids.length)mesh.geometry=subset(geometry,ids)
   return removed
 }
+
+// The rig is assembled on a neutral head, so a resting fit arrives as one more
+// shape. Add it to the mesh and drop the target.
+export function bakeShape(mesh,name){
+  const {position,normal}=mesh.geometry?.morphAttributes??{}
+  const index=mesh.morphTargetDictionary?.[name]??position?.findIndex(a=>a.name===name)??-1
+  if(index<0||!position?.[index])return
+  for(const [key,targets] of Object.entries({position,normal})){
+    const base=mesh.geometry.attributes[key],[delta]=targets?.splice(index,1)??[]
+    if(!base||!delta)continue
+    for(let i=0;i<base.count;i++)for(let k=0;k<3;k++)base.setComponent(i,k,base.getComponent(i,k)+delta.getComponent(i,k))
+    base.needsUpdate=true
+  }
+  if(mesh.morphTargetDictionary){
+    const names=Object.entries(mesh.morphTargetDictionary).filter(([n])=>n!==name).sort((a,b)=>a[1]-b[1])
+    mesh.morphTargetDictionary=Object.fromEntries(names.map(([n],i)=>[n,i]))
+  }
+  mesh.morphTargetInfluences?.splice(index,1)
+}

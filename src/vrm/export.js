@@ -6,8 +6,8 @@ import {gameRigProfiles} from '../rig/game.js'
 import {withBakedHair} from '../hair-studio/bake.js'
 import {physicsSettings} from '../epic/breasts.js'
 import {fitTPose} from './pose.js'
-import {hideCovered,shadeMouth,simplified,splitFace} from './geometry.js'
-import {expressionTable,mouthCloseShape} from './expressions.js'
+import {bakeShape,hideCovered,shadeMouth,simplified,splitFace} from './geometry.js'
+import {expressionTable,mouthCloseShape,restingShape} from './expressions.js'
 import {sampleArms,finishCorrectives,extensionName} from './correctives.js'
 import {strandMesh,shadeScalp} from './strands.js'
 import {hairSprings,breastSprings,clothSprings,bodyColliders,smoothWeights,springExtension} from './springs.js'
@@ -84,7 +84,7 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
   const budget=vrmTargets[target]
   if(!budget)throw Error('Unknown VRM target.')
   const {glb}=await import('../studio/rig-export.js')
-  const state=neutralState(ctx.snapshot())
+  const project=ctx.snapshot(),state=neutralState(project)
   let strands
   try{
     await progress('Fitting the T-pose…')
@@ -92,6 +92,8 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
     const m=ctx.fitIdentity(false,state),b=ctx.runtime.root
     const shapes=await transientShapes(b.head,performanceSettings(state),(i,n)=>progress('Fitting expressions · '+i+' / '+n))
     shapes.push(mouthCloseShape(b.head,performanceSettings(state)))
+    const resting=restingShape(b.head,performanceSettings(state),project.head.rawExpression)
+    if(resting)shapes.push(resting)
     // Phones get brows and stubble as texture. Lashes stay geometry.
     if(target==='mobile'&&state.look.faceFidelity===true&&state.look.fiberOutput!=='none')state.look.fiberOutput='bake'
     ctx.stage.update(m,{...state.look,shade:'studio'},false)
@@ -156,6 +158,7 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
         out.getObjectByName('Peach fuzz')?.removeFromParent()
       }
       finishCorrectives([torso,face,...garments].filter(Boolean))
+      if(resting)out.traverse(mesh=>bakeShape(mesh,resting.name))
       physicsBlock=springExtension(springs,colliders)
       // VRM characters stand on zero. Shoe soles reach slightly below the feet.
       let floor=Infinity
