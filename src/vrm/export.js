@@ -6,7 +6,7 @@ import {gameRigProfiles} from '../rig/game.js'
 import {withBakedHair} from '../hair-studio/bake.js'
 import {physicsSettings} from '../epic/breasts.js'
 import {fitTPose} from './pose.js'
-import {bakeShape,hideCovered,shadeMouth,lowerArch,dull,dullFibers,wetEyes,simplified,splitFace} from './geometry.js'
+import {bakeShape,hideCovered,shadeMouth,lowerArch,dull,sinkLining,dullFibers,wetEyes,simplified,splitFace} from './geometry.js'
 import {expressionTable,mouthCloseShape,restingShape} from './expressions.js'
 import {sampleArms,finishCorrectives,extensionName} from './correctives.js'
 import {strandMesh,shadeScalp} from './strands.js'
@@ -158,7 +158,13 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
           // Refraction costs a second pass over the scene in every frame.
           for(const mat of [o.material??[]].flat())if(mat.transmission)mat.transmission=0
         })
-        for(const mesh of [torso,...garments])mesh.geometry=await simplified(mesh.geometry,budget.ratio)
+        torso.geometry=await simplified(torso.geometry,budget.ratio)
+        for(const mesh of garments){
+          sinkLining(mesh)
+          // Jewelry is small and thin: a chain breaks up long before it saves much.
+          const small=mesh.geometry.index.count<30000
+          mesh.geometry=await simplified(mesh.geometry,small?.8:budget.ratio,small?.0001:.0004,true)
+        }
         // Lids and lips must still close, so the face keeps a tight tolerance.
         if(face)face.geometry=await simplified(face.geometry,budget.face,.002)
         out.getObjectByName('Peach fuzz')?.removeFromParent()

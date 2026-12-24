@@ -22,19 +22,45 @@ export function subset(geometry,ids,{morphs=true,groups=[]}={}){
   return g
 }
 
-// Each material keeps its own border, so seams between them stay closed.
-export async function simplified(geometry,ratio,error=.01){
+// Each material keeps its own border, so seams between them stay closed. The
+// error is a share of the size of the mesh, or meters if absolute.
+export async function simplified(geometry,ratio,error=.01,absolute=false){
   await MeshoptSimplifier.ready
   const source=Uint32Array.from(geometry.index.array),position=Float32Array.from(geometry.attributes.position.array)
   const ids=[],groups=[]
   for(const {start,count,materialIndex} of geometry.groups.length?geometry.groups:[{start:0,count:source.length}]){
     const part=source.slice(start,start+count),target=Math.max(3,Math.floor(count*ratio/3)*3)
-    const [result]=MeshoptSimplifier.simplify(part,position,3,target,error,['LockBorder'])
+    const [result]=MeshoptSimplifier.simplify(part,position,3,target,error,absolute?['LockBorder','ErrorAbsolute']:['LockBorder'])
     const from=ids.length
     for(const id of result.length?result:part)ids.push(id)
     if(geometry.groups.length)groups.push({start:from,count:ids.length-from,materialIndex})
   }
   return subset(geometry,ids,{groups})
+}
+
+// A lining lies a millimeter or two under its cloth. With fewer triangles the
+// two bend differently and it comes through, so it gets more room, except at
+// the edges, where it is sewn on and seen. Its normals face the body.
+export function sinkLining(mesh,{depth=.004,margin=.02}={}){
+  const {geometry}=mesh,{position,normal}=geometry.attributes,index=geometry.index.array,p=new T.Vector3(),n=new T.Vector3()
+  const key=i=>[0,1,2].map(k=>Math.round(position.getComponent(i,k)*1e5)).join()
+  for(const {start,count,materialIndex} of geometry.groups){
+    if(!/^lining$/i.test([mesh.material].flat()[materialIndex]?.name))continue
+    const edges=new Map(),ids=new Set()
+    for(let i=start;i<start+count;i+=3)for(let j=0;j<3;j++){
+      const a=index[i+j],b=index[i+(j+1)%3],id=[key(a),key(b)].sort().join('|')
+      ids.add(a)
+      edges.set(id,edges.has(id)?null:[a,b])
+    }
+    const rim=[...edges.values()].filter(Boolean).flat().map(i=>new T.Vector3().fromBufferAttribute(position,i))
+    const moved=[...ids].map(i=>{
+      p.fromBufferAttribute(position,i)
+      const away=Math.sqrt(rim.reduce((d,q)=>Math.min(d,q.distanceToSquared(p)),margin*margin))
+      return [i,p.addScaledVector(n.fromBufferAttribute(normal,i),depth*away/margin).toArray()]
+    })
+    for(const [i,at] of moved)position.setXYZ(i,...at)
+  }
+  position.needsUpdate=true
 }
 
 // Only the face moves with expressions. Splitting it off keeps 52 targets out

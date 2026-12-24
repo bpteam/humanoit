@@ -7,7 +7,7 @@ import {expressionNames} from '../../src/character/expressions.js'
 import {arkitNames,mouthCloseShape,presets,expressionTable,restingFace} from '../../src/vrm/expressions.js'
 import {fitDirections,fitTPose} from '../../src/vrm/pose.js'
 import {finishCorrectives,unskinned} from '../../src/vrm/correctives.js'
-import {bakeShape,hideCovered,lowerArch,shadeMouth,splitFace} from '../../src/vrm/geometry.js'
+import {bakeShape,hideCovered,lowerArch,shadeMouth,simplified,sinkLining,splitFace} from '../../src/vrm/geometry.js'
 import {clothSprings,necklace,slack,smoothWeights,springExtension,swing} from '../../src/vrm/springs.js'
 import {simplify,strandMesh,shadeScalp} from '../../src/vrm/strands.js'
 import {N,stride,guides} from '../../src/hair-studio/curves.js'
@@ -373,4 +373,42 @@ test('studs, headphones and glasses do not swing',()=>{
   const cup=x=>[x,lobe-.02,0,.02,.04,.05]
   assert.equal(swinging([cup(.085),cup(-.085),[0,lobe+.1,0,.2,.01,.02]]).springs.length,0)
   assert.equal(swinging([[0,lobe-.02,.08,.14,.03,.01]]).springs.length,0)
+})
+
+test('clothes keep their shape within an absolute error',async()=>{
+  // A wave two millimeters high on a sheet of one meter.
+  const wave=()=>{
+    const g=new T.PlaneGeometry(1,1,80,80),{position}=g.attributes
+    for(let i=0;i<position.count;i++)position.setZ(i,.002*Math.sin(40*position.getX(i)))
+    return g
+  }
+  const off=g=>{
+    const {position}=g.attributes,ids=g.index.array,p=new T.Vector3(),c=new T.Vector3()
+    let worst=0
+    for(let i=0;i<ids.length;i+=3){
+      c.set(0,0,0)
+      for(let j=0;j<3;j++)c.add(p.fromBufferAttribute(position,ids[i+j]))
+      c.divideScalar(3)
+      worst=Math.max(worst,Math.abs(c.z-.002*Math.sin(40*c.x)))
+    }
+    return worst
+  }
+  const target=.001*wave().index.count
+  const loose=await simplified(wave(),.001,.01),tight=await simplified(wave(),.001,.0001,true)
+  assert.ok(loose.index.count<tight.index.count,'the tight limit keeps more triangles')
+  assert.ok(off(tight)<.0003)
+  assert.ok(tight.index.count>target&&tight.index.count<wave().index.count)
+})
+
+test('a lining sinks towards the body and stays sewn to the edge of the cloth',()=>{
+  const g=new T.PlaneGeometry(.1,.1,20,20),{position}=g.attributes
+  g.clearGroups();g.addGroup(0,1200,0);g.addGroup(1200,1200,1)
+  sinkLining(new T.Mesh(g,[{name:'body'},{name:'lining'}]))
+  let deepest=0
+  for(let i=0;i<position.count;i++){
+    const x=Math.abs(position.getX(i)),y=position.getY(i),z=position.getZ(i)
+    if(y>-1e-6||x>.0499||y<-.0499)assert.ok(Math.abs(z)<1e-9)
+    deepest=Math.max(deepest,z)
+  }
+  near(deepest,.004,1e-5)
 })
