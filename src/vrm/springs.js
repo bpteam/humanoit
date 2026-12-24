@@ -294,6 +294,44 @@ function hanging(id,mesh,bvh,neck){
   }
   return springs
 }
+// All regions of a garment share one mesh, with a material for each group.
+function metal({geometry,material},i){
+  if(!Array.isArray(material))return material.metalness>.5
+  const at=geometry.index.array.indexOf(i),group=geometry.groups.find(g=>at>=g.start&&at<g.start+g.count)
+  return material[group?.materialIndex]?.metalness>.5
+}
+// A thin metal ring round the neck rests on the skin, so it never counts as
+// hanging. Let its front swing from the collarbones and take the pendant along.
+export function necklace(id,meshes,bvh,chest,neck){
+  const point=({mesh,i})=>new T.Vector3().fromBufferAttribute(mesh.geometry.attributes.position,i)
+  const parts=meshes.flatMap(mesh=>pieces(mesh.geometry).map(part=>{
+    const rows=part.map(i=>({mesh,i})),box=new T.Box3().setFromPoints(rows.map(point))
+    return {mesh,rows,box,size:box.getSize(new T.Vector3())}
+  }))
+  const ring=parts.find(({mesh,rows,box:{min,max},size})=>min.x<neck.x-.03&&max.x>neck.x+.03&&
+    min.z<neck.z&&max.z>neck.z&&min.y<neck.y&&max.y>neck.y-.05&&size.y>.08&&size.y<.35&&metal(mesh,rows[0].i))
+  if(!ring)return []
+  const front=ring.rows.map(row=>({...row,p:point(row)})).filter(({p})=>p.z>neck.z).sort((a,b)=>a.p.y-b.p.y)
+  const low=front[0].p,length=Math.min(.08,.55*ring.size.y),top=low.y+length
+  const charms=parts.filter(({box,size})=>Math.max(size.x,size.y,size.z)<.06&&box.distanceToPoint(low)<.012)
+  const hung=charms.length?charms.flatMap(c=>c.rows.map(point)):front.slice(0,8).map(r=>r.p)
+  const middle=new T.Box3().setFromPoints(hung).getCenter(new T.Vector3()),hit=bvh.closestPointToPoint(middle,{})
+  const level=front.filter(({p})=>Math.abs(p.y-top)<.01)
+  if(!hit||!level.length)return []
+  const pivot=new T.Vector3(low.x,top,level.reduce((sum,{p})=>sum+p.z,0)/level.length)
+  const nodes=chain(chest,'Necklace'+id,[pivot,middle])
+  const palette=new Map([ring.mesh,...charms.map(c=>c.mesh)].map(mesh=>[mesh,extend(mesh,nodes.slice(0,1))[0]]))
+  for(const {mesh,i,p} of front){
+    const w=smooth(0,.6,(top-p.y)/length)
+    if(w)writeRow(mesh.geometry,i,[...readRow(mesh.geometry,i,1-w),[palette.get(mesh),w]])
+  }
+  for(const {mesh,rows} of charms)for(const {i} of rows)writeRow(mesh.geometry,i,[[palette.get(mesh),1]])
+  // The torso capsule is too coarse here. A ball just under the skin keeps the
+  // pendant out of the chest and lets it slide sideways or fall forward.
+  const radius=.05,center=hit.point.clone().addScaledVector(middle.clone().sub(hit.point).normalize(),-radius)
+  return [{name:'Necklace '+id,nodes,hitRadius:.02,stiffness:2,dragForce:.2,gravityPower:.4,free:true,
+    colliders:[{name:'Necklace '+id,node:chest,a:center,b:center,radius}]}]
+}
 export function clothSprings(out,body,bone,budget,constraints){
   const garments=new Map()
   out.traverse(mesh=>{
@@ -304,12 +342,13 @@ export function clothSprings(out,body,bone,budget,constraints){
   })
   if(!garments.size)return []
   const bvh=new MeshBVH(body,{indirect:true}),springs=[]
-  const hip=world(bone('Hips')).y,leg=world(bone('LeftUpperLeg')),neck=world(bone('Neck')).y
+  const hip=world(bone('Hips')).y,leg=world(bone('LeftUpperLeg')),neck=world(bone('Neck'))
   leg.x=Math.abs(leg.x)
   let id=0
   for(const meshes of garments.values()){
     id++
-    springs.push(...hem(id,meshes,bvh,bone,{hip,leg},budget,constraints)??meshes.flatMap((mesh,i)=>hanging(id+(i?'_'+i:''),mesh,bvh,neck)))
+    springs.push(...hem(id,meshes,bvh,bone,{hip,leg},budget,constraints)??meshes.flatMap((mesh,i)=>hanging(id+(i?'_'+i:''),mesh,bvh,neck.y)))
+    springs.push(...necklace(id,meshes,bvh,bone('UpperChest'),neck))
   }
   return springs
 }
@@ -392,15 +431,20 @@ export function smoothWeights(mesh,passes=6){
 // returned function only adds node indices once the file has them.
 // Runtimes push a joint out of a collider on the first frame. Give each joint
 // the room it has, and skip a collider the rest shape already touches.
-export function springExtension(springs,colliders){
+// A spring's own colliders apply to that spring alone.
+export function springExtension(springs,body){
+  const colliders=[...body,...springs.flatMap(s=>s.colliders??[])]
   const line=new T.Line3(),q=new T.Vector3(),local=(node,p)=>node.worldToLocal(p.clone()).toArray()
   const shapes=colliders.map(({node,a,b,radius})=>({node,
-    shape:{capsule:{offset:local(node,a),radius:radius/node.getWorldScale(q).x,tail:local(node,b)}}}))
-  const rows=springs.map(({name,nodes,hitRadius,stiffness,dragForce,gravityPower,free})=>{
+    shape:a===b?{sphere:{offset:local(node,a),radius:radius/node.getWorldScale(q).x}}:
+      {capsule:{offset:local(node,a),radius:radius/node.getWorldScale(q).x,tail:local(node,b)}}}))
+  const rows=springs.map(({name,nodes,hitRadius,stiffness,dragForce,gravityPower,free,colliders:own=[]})=>{
     const tips=nodes.slice(1).map(world)
-    const gaps=free?[]:colliders.map(({a,b,radius})=>{
+    const gaps=colliders.map((collider,i)=>{
+      if(i<body.length?free:!own.includes(collider))return [0]
+      const {a,b,radius}=collider
       line.set(a,b)
-      return tips.map(p=>line.closestPointToPoint(p,true,q).distanceTo(p)-radius)
+      return tips.map(p=>(a===b?a:line.closestPointToPoint(p,true,q)).distanceTo(p)-radius)
     })
     const groups=gaps.flatMap((row,i)=>Math.min(...row)>0?[i]:[])
     return {name,nodes,colliderGroups:groups,joints:tips.map((_,j)=>({

@@ -10,6 +10,7 @@
 | Hair | Desktop: every hair of the groom as its own ribbon, over textured cards if the hairstyle uses **Hybrid**. Phones: textured cards only. Both swing on spring chains from the hairstyle's own locks |
 | Breasts | One spring on each side, tuned by the Dynamics settings |
 | Clothing | Springs on skirts, dresses and other hanging parts. Fitted clothes follow the body |
+| Necklaces | The front of a thin metal chain swings with its pendant. A collider under the skin keeps it off the chest |
 
 The desktop file favors looks over size. A groom of 20,000 curly hairs takes about 2.5 million triangles and 100 MB. Turn on MSAA in the viewer, because single hairs are thinner than a pixel. For weaker devices export the phone version.
 

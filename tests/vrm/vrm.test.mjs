@@ -1,11 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
+import {MeshBVH} from 'three-mesh-bvh'
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {expressionNames} from '../../src/character/expressions.js'
 import {arkitNames,mouthCloseShape,presets,expressionTable} from '../../src/vrm/expressions.js'
 import {fitTPose} from '../../src/vrm/pose.js'
 import {hideCovered,splitFace} from '../../src/vrm/geometry.js'
-import {smoothWeights,springExtension} from '../../src/vrm/springs.js'
+import {necklace,smoothWeights,springExtension} from '../../src/vrm/springs.js'
 import {simplify,strandMesh,shadeScalp} from '../../src/vrm/strands.js'
 import {N,stride,guides} from '../../src/hair-studio/curves.js'
 
@@ -124,6 +126,32 @@ test('springs ignore a collider they touch at rest and fit the gap to others',()
   assert.deepEqual(springs[0].colliderGroups,[1])
   near(springs[0].joints[0].hitRadius,.02)
   assert.deepEqual(springs[0].joints.map(j=>j.node),[1,2])
+})
+
+test('a metal necklace swings with its pendant and stays off the chest',()=>{
+  const chest=new T.Bone(),neck=new T.Vector3(0,1.4,0)
+  const ring=new T.TorusGeometry(.07,.0008,6,60).rotateX(-Math.PI/2+.9).translate(0,1.38,.04)
+  ring.computeBoundingBox()
+  const low=ring.boundingBox.min.y,p=ring.attributes.position
+  let z=0
+  for(let i=0;i<p.count;i++)if(p.getY(i)<low+.001)z=p.getZ(i)
+  const coin=new T.CylinderGeometry(.007,.007,.002,16).rotateX(Math.PI/2).translate(0,low-.007,z),stud=new T.BoxGeometry(.005,.005,.005).translate(.08,1.55,0)
+  const body=new MeshBVH(new T.PlaneGeometry(.4,.6).translate(0,1.35,z-.004))
+  const make=metalness=>{
+    const geometry=mergeGeometries([ring,coin,stud],true),mesh=skinned(geometry,[chest],()=>[0])
+    mesh.material=[metalness,1,1].map(m=>new T.MeshStandardMaterial({metalness:m}))
+    return mesh
+  }
+  const mesh=make(1),[spring]=necklace(1,[mesh],body,chest,neck),{position,skinIndex,skinWeight}=mesh.geometry.attributes
+  const moved=i=>[0,1,2,3].reduce((sum,j)=>sum+(skinIndex.array[4*i+j]===1?skinWeight.array[4*i+j]:0),0)
+  for(let i=0;i<position.count;i++){
+    if(position.getY(i)>1.5||position.getZ(i)<0)near(moved(i),0)
+    if(i>=p.count&&position.getY(i)<1.5)near(moved(i),1)
+  }
+  const nodes=[chest,...spring.nodes],{springs,colliders}=springExtension([spring],[])(n=>nodes.indexOf(n))
+  assert.deepEqual(springs[0].colliderGroups,[0])
+  assert(colliders[0].shape.sphere.radius>0&&springs[0].joints[0].hitRadius>0)
+  assert.deepEqual(necklace(1,[make(0)],body,chest,neck),[])
 })
 
 test('only the part of the skin that moves keeps the facial shapes',()=>{
