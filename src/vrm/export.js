@@ -144,7 +144,7 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
         rangeMapHorizontalOuter:map('eyeLookOutLeft'),rangeMapVerticalDown:map('eyeLookDownLeft'),rangeMapVerticalUp:map('eyeLookUpLeft')}
       const {body:torso,face}=splitFace(body)??{body},garments=[]
       out.traverse(o=>{if(o.isSkinnedMesh&&o.userData.ultrahumanGarment)garments.push(o)})
-      hideCovered(torso,garments)
+      hideCovered(torso,garments,{face})
       const teeth=out.getObjectByName('Teeth')
       // Both arches move rigidly, so no expression depends on their density.
       if(teeth&&budget.teeth)teeth.geometry=await simplified(teeth.geometry,budget.teeth,.02)

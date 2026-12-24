@@ -96,6 +96,54 @@ export function swing(gap,above){
   return 1-(1-smooth(.008,.04,gap))*smooth(-.02,.03,above)
 }
 
+// Balls that fill the front of the head up to just below the skin. One capsule
+// inside the skull lets loose strands swing through the cheeks.
+export function faceBalls(skin,bvh,head,most=14){
+  const {position,normal}=skin.attributes,{x,y,z}=world(head),ray=new T.Ray(),points=[]
+  for(let i=0;i<position.count;i++){
+    const p=new T.Vector3().fromBufferAttribute(position,i)
+    if(p.z<z||p.y<y-.075||p.y>y+.11||Math.abs(p.x-x)>.075)continue
+    const n=new T.Vector3().fromBufferAttribute(normal,i).normalize()
+    // Skip the inside of the mouth, the nostrils and the folds of the lids.
+    ray.origin.copy(p).addScaledVector(n,.0005)
+    ray.direction.copy(n)
+    if(!bvh.raycastFirst(ray,T.DoubleSide,0,.12))points.push({p,n})
+  }
+  const balls=[],step=Math.ceil(points.length/400),d=new T.Vector3()
+  for(let i=0;i<points.length;i+=step){
+    const {p,n}=points[i],q=p.clone().addScaledVector(n,-.001)
+    // The largest ball that touches here and keeps every other point outside.
+    let radius=.07
+    for(const other of points){
+      const along=n.dot(d.subVectors(q,other.p))
+      if(along>0)radius=Math.min(radius,d.lengthSq()/(2*along))
+    }
+    if(radius>.012)balls.push({center:q.addScaledVector(n,-radius),radius})
+  }
+  const chosen=[]
+  let open=points.filter((_,i)=>i%4===0).map(({p})=>p)
+  while(chosen.length<most&&open.length){
+    let best,left=open
+    for(const ball of balls){
+      const rest=open.filter(p=>p.distanceTo(ball.center)-ball.radius>.003)
+      if(rest.length<left.length){best=ball;left=rest}
+    }
+    if(!best)break
+    chosen.push({name:'Face',node:head,a:best.center,b:best.center,radius:best.radius})
+    open=left
+  }
+  return chosen
+}
+// The mean of a curved lock can run below the skin, and a joint that starts
+// inside a collider cannot use it.
+function lifted(p,bvh,gap=.006){
+  const hit=bvh.closestPointToPoint(p,{},0,.03)
+  if(!hit)return p
+  const {index,attributes:{position}}=bvh.geometry,at=k=>new T.Vector3().fromBufferAttribute(position,index?index.getX(3*hit.faceIndex+k):3*hit.faceIndex+k)
+  const normal=new T.Triangle(at(0),at(1),at(2)).getNormal(new T.Vector3()),height=normal.dot(p.clone().sub(hit.point))
+  return height<gap?hit.point.clone().addScaledVector(normal,gap):p
+}
+
 // `strands` holds the single hairs. A groom that the editor draws from strands
 // alone drops the cards, a hybrid one keeps them underneath.
 export function hairSprings(out,head,skin,cards,frames,groups,groom,{chains,joints,soft},strands){
@@ -125,7 +173,7 @@ export function hairSprings(out,head,skin,cards,frames,groups,groom,{chains,join
   // Lock paths are in portrait space, a translated copy of model space with
   // the head's own rotation. The rest matrix of the source mesh bridges both.
   const point=(lock,j)=>new T.Vector3().fromArray(frames.centers,3*(lock*N+j)).applyMatrix4(frames.matrix)
-  const springs=[],owner=new Map()
+  const springs=[],owner=new Map(),scalp=new MeshBVH(skin,{indirect:true}),face=faceBalls(skin,scalp,head),level=world(head).y
   const stiffness=clamp(groom.stiffness??50,0,100)/100,damping=clamp(groom.damping??50,0,100)/100
   for(const [c,members] of groupLocks(frames.centers,groups,chains).entries()){
     const total=members.reduce((n,i)=>n+groups[i].length,0)
@@ -136,14 +184,17 @@ export function hairSprings(out,head,skin,cards,frames,groups,groom,{chains,join
     if(length<.04)continue
     const count=length<.12?2:joints
     const stops=Array.from({length:count+1},(_,i)=>Math.round(2+(N-3)*i/count))
-    const nodes=chain(head,'Hair'+(c+1),stops.map(mean)),ids=layers.map(({mesh})=>extend(mesh,nodes.slice(0,-1)))[0]
+    const nodes=chain(head,'Hair'+(c+1),stops.map(j=>lifted(mean(j),scalp))),ids=layers.map(({mesh})=>extend(mesh,nodes.slice(0,-1)))[0]
     for(const lock of members)owner.set(lock,{stops,ids})
     // The runtime adds stiffness*dt metres per frame. Around 2 that is most of a
     // short joint, so a head turn moved the tips by about 2 mm.
-    springs.push({name:'Hair '+(c+1),nodes,hitRadius:.012,stiffness:.15+.5*stiffness,
-      dragForce:.25+.45*damping,gravityPower:.06*clamp(length/.3,0,1)})
+    // A strand that frames the face needs a firmer spring: at full swing it
+    // crosses the cheek faster than a runtime can push it out.
+    const tip=world(nodes.at(-1)),framing=tip.y<level+.04&&face.some(({a,radius})=>tip.distanceTo(a)-radius<.025)
+    springs.push({name:'Hair '+(c+1),nodes,hitRadius:.012,stiffness:framing?1.8:.15+.5*stiffness,
+      dragForce:framing?.4:.25+.45*damping,gravityPower:.06*clamp(length/.3,0,1),colliders:face})
   }
-  const scalp=new MeshBVH(skin,{indirect:true}),level=world(head).y,p=new T.Vector3(),hit={}
+  const p=new T.Vector3(),hit={}
   // Every layer lists the same joints in the same order.
   for(const {mesh,lockIds,stations} of layers)for(let i=0;i<lockIds.length;i++){
     const row=owner.get(lockIds[i])
@@ -183,11 +234,28 @@ export function breastSprings(out,chest,apexes,physics){
         const w=.85*breastWeight(p,f)
         if(w<.004)continue
         ids??=extend(mesh,fields.map(f=>f.node))
-        writeRow(mesh.geometry,i,[...readRow(mesh.geometry,i,1-w),[ids[k],w]])
+        writeRow(mesh.geometry,i,withBreast(readRow(mesh.geometry,i,1-w),ids[k],w,mesh.skeleton.bones))
       }
     }
   })
   return springs
+}
+// A point has room for four joints. Dropping an arm for the breast tears cloth
+// where the breast begins, so the torso joints make room. They share one motion
+// until the back bends.
+export function withBreast(rows,id,w,bones){
+  const sum=new Map()
+  for(const [j,v] of rows)sum.set(j,(sum.get(j)??0)+v)
+  const up=bones.indexOf(bones[id].parent),trunk=[]
+  for(let b=bones[up]?.parent;b;b=b.parent)if(sum.has(bones.indexOf(b)))trunk.push(bones.indexOf(b))
+  sum.set(id,(sum.get(id)??0)+w)
+  if(sum.size<5||!trunk.length)return [...sum]
+  const lose=(j,v)=>{sum.set(j,sum.get(j)-v);sum.set(up,(sum.get(up)??0)+v)}
+  const last=trunk.sort((a,b)=>sum.get(a)-sum.get(b))[0]
+  lose(last,Math.min(sum.get(last),4*w))
+  const least=sum.get(last)<sum.get(id)?last:id
+  lose(least,sum.get(least))
+  return [...sum]
 }
 export function breastWeight(p,{side,apex,root,width,height}){
   const x=side*p.x
@@ -308,9 +376,10 @@ function hanging(id,mesh,bvh,neck){
 }
 // All regions of a garment share one mesh, with a material for each group.
 function metal({geometry,material},i){
-  if(!Array.isArray(material))return material.metalness>.5
+  // Exported gold keeps a metalness of .45, everything else has none.
+  if(!Array.isArray(material))return material.metalness>.3
   const at=geometry.index.array.indexOf(i),group=geometry.groups.find(g=>at>=g.start&&at<g.start+g.count)
-  return material[group?.materialIndex]?.metalness>.5
+  return material[group?.materialIndex]?.metalness>.3
 }
 // A thin metal ring round the neck rests on the skin, so it never counts as
 // hanging. Let its front swing from the collarbones and take the pendant along.
@@ -604,7 +673,7 @@ export function smoothShape(geometry,delta,passes=60){
 // the room it has, and skip a collider the rest shape already touches.
 // A spring's own colliders apply to that spring alone.
 export function springExtension(springs,body){
-  const colliders=[...body,...springs.flatMap(s=>s.colliders??[])]
+  const colliders=[...body,...new Set(springs.flatMap(s=>s.colliders??[]))]
   const line=new T.Line3(),q=new T.Vector3(),local=(node,p)=>node.worldToLocal(p.clone()).toArray()
   const shapes=colliders.map(({node,a,b,radius})=>({node,
     shape:a===b?{sphere:{offset:local(node,a),radius:radius/node.getWorldScale(q).x}}:

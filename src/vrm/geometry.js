@@ -185,44 +185,48 @@ export function lowerArch(mesh,{rest=.0022,open=.004}={}){
   position.needsUpdate=jaw.needsUpdate=true
 }
 
-// Skin pressed under solid cloth pokes through it once a joint bends. Remove
-// it, keeping a margin inside every neckline, sleeve and hem. That margin sinks
-// under the cloth, deeper the further it is from the edge.
-export function hideCovered(mesh,garments,{reach=.03,margin=.022,sink=.006}={}){
-  const {geometry}=mesh,{position,normal}=geometry.attributes,count=position.count
-  const covers=garments.filter(g=>[g.material].flat().every(opaque)).map(g=>new MeshBVH(g.geometry,{indirect:true}))
-  if(!covers.length)return 0
-  const ray=new T.Ray(),p=new T.Vector3(),open=[]
-  const covered=new Uint8Array(count)
-  for(let i=0;i<count;i++){
-    ray.direction.fromBufferAttribute(normal,i).normalize()
-    // Fitted cloth can already sit slightly inside the skin.
-    ray.origin.fromBufferAttribute(position,i).addScaledVector(ray.direction,-.004)
-    if(covers.some(bvh=>bvh.raycastFirst(ray,T.DoubleSide,0,reach+.004)))covered[i]=1
-    else open.push(p.fromBufferAttribute(position,i).clone())
-  }
-  // Hash the exposed points by cell to find skin near an opening.
-  const cells=new Map(),key=(x,y,z)=>x+','+y+','+z,cell=v=>Math.floor(v/margin)
-  for(const v of open){
+// Distance to the nearest of many points, up to a limit.
+function nearest(points,limit){
+  const cells=new Map(),key=(x,y,z)=>x+','+y+','+z,cell=v=>Math.floor(v/limit)
+  for(const v of points){
     const k=key(cell(v.x),cell(v.y),cell(v.z))
     if(!cells.has(k))cells.set(k,[])
     cells.get(k).push(v)
   }
-  function toOpening(v){
-    let best=margin*margin
+  return v=>{
+    let best=limit*limit
     const x=cell(v.x),y=cell(v.y),z=cell(v.z)
     for(let i=-1;i<2;i++)for(let j=-1;j<2;j++)for(let k=-1;k<2;k++)
       for(const q of cells.get(key(x+i,y+j,z+k))??[])best=Math.min(best,q.distanceToSquared(v))
     return Math.sqrt(best)
   }
-  const inward=new T.Vector3()
-  for(let i=0;i<count;i++)if(covered[i]){
-    const d=toOpening(p.fromBufferAttribute(position,i))
-    if(d>=margin)continue
-    covered[i]=0
-    p.addScaledVector(inward.fromBufferAttribute(normal,i).normalize(),-sink*Math.min(1,d/(margin/2)))
-    position.setXYZ(i,p.x,p.y,p.z)
+}
+// Skin pressed under solid cloth pokes through it once a joint bends. Remove
+// it, keeping a margin inside every neckline, sleeve and hem. That margin sinks
+// under the cloth towards the removed part, so its open edge stays level and
+// skin under a chain or a strap, where nothing goes, stays as it is. The skin
+// also has to meet the face, which keeps its shape.
+export function hideCovered(mesh,garments,{reach=.03,margin=.022,sink=.006,face}={}){
+  const {geometry}=mesh,{position,normal}=geometry.attributes,count=position.count
+  const covers=garments.filter(g=>[g.material].flat().every(opaque)).map(g=>new MeshBVH(g.geometry,{indirect:true}))
+  if(!covers.length)return 0
+  const ray=new T.Ray(),p=new T.Vector3(),points=Array.from({length:count},(_,i)=>new T.Vector3().fromBufferAttribute(position,i))
+  const covered=new Uint8Array(count)
+  for(let i=0;i<count;i++){
+    ray.direction.fromBufferAttribute(normal,i).normalize()
+    // Fitted cloth can already sit slightly inside the skin.
+    ray.origin.copy(points[i]).addScaledVector(ray.direction,-.004)
+    if(covers.some(bvh=>bvh.raycastFirst(ray,T.DoubleSide,0,reach+.004)))covered[i]=1
   }
+  const toOpening=nearest(points.filter((_,i)=>!covered[i]),margin)
+  const hidden=covered.map((c,i)=>c&&toOpening(points[i])>=margin?1:0)
+  const toHidden=nearest(points.filter((_,i)=>hidden[i]),margin),fixed=new Set(),at=v=>v.toArray().map(x=>Math.round(x*1e5)).join()
+  if(face)for(let i=0,a=face.geometry.attributes.position;i<a.count;i++)fixed.add(at(p.fromBufferAttribute(a,i)))
+  for(let i=0;i<count;i++)if(covered[i]&&!fixed.has(at(points[i]))){
+    const depth=sink*T.MathUtils.smoothstep(margin-toHidden(points[i]),0,margin)
+    if(depth)p.fromBufferAttribute(normal,i).normalize().multiplyScalar(-depth).add(points[i]).toArray(position.array,3*i)
+  }
+  covered.set(hidden)
   position.needsUpdate=true
   const index=geometry.index.array,ids=[]
   for(let i=0;i<index.length;i+=3)if(!(covered[index[i]]&&covered[index[i+1]]&&covered[index[i+2]]))ids.push(index[i],index[i+1],index[i+2])
