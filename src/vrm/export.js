@@ -12,7 +12,7 @@ import {strandMesh,shadeScalp} from './strands.js'
 import {hairSprings,breastSprings,clothSprings,bodyColliders,smoothWeights,springExtension} from './springs.js'
 
 export const vrmTargets={
-  desktop:{hair:{chains:24,joints:4,soft:true,strands:true},cloth:{sectors:12},teeth:.15},
+  desktop:{hair:{chains:24,joints:4,soft:true,strands:true},cloth:{sectors:12}},
   mobile:{hair:{chains:10,joints:3},cloth:{sectors:8},teeth:.05,ratio:.35,face:.5,textureSize:1024}
 }
 
@@ -136,10 +136,10 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
       const {body:torso,face}=splitFace(body)??{body},garments=[]
       out.traverse(o=>{if(o.isSkinnedMesh&&o.userData.ultrahumanGarment)garments.push(o)})
       hideCovered(torso,garments)
-      const teeth=out.getObjectByName('Teeth')
-      // Both arches move rigidly, so no expression depends on their density.
-      if(teeth)teeth.geometry=await simplified(teeth.geometry,budget.teeth,.02)
       if(budget.ratio){
+        const teeth=out.getObjectByName('Teeth')
+        // Both arches move rigidly, so no expression depends on their density.
+        if(teeth)teeth.geometry=await simplified(teeth.geometry,budget.teeth,.02)
         out.traverse(o=>{
           // Refraction costs a second pass over the scene in every frame.
           for(const mat of [o.material??[]].flat())if(mat.transmission)mat.transmission=0
