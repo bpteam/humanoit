@@ -7,8 +7,8 @@ import {expressionNames} from '../../src/character/expressions.js'
 import {arkitNames,mouthCloseShape,presets,expressionTable,restingFace} from '../../src/vrm/expressions.js'
 import {fitDirections,fitTPose} from '../../src/vrm/pose.js'
 import {finishCorrectives,unskinned} from '../../src/vrm/correctives.js'
-import {bakeShape,hideCovered,shadeMouth,splitFace} from '../../src/vrm/geometry.js'
-import {necklace,smoothWeights,springExtension} from '../../src/vrm/springs.js'
+import {bakeShape,hideCovered,lowerArch,shadeMouth,splitFace} from '../../src/vrm/geometry.js'
+import {clothSprings,necklace,slack,smoothWeights,springExtension,swing} from '../../src/vrm/springs.js'
 import {simplify,strandMesh,shadeScalp} from '../../src/vrm/strands.js'
 import {N,stride,guides} from '../../src/hair-studio/curves.js'
 
@@ -25,7 +25,8 @@ function skinned(geometry,bones,row=()=>[0,0]){
 
 test('expressions cover every VRM preset and all 52 ARKit shapes',()=>{
   const used=new Set(Object.values(presets).flatMap(r=>Object.keys(r)))
-  for(const name of used)assert(expressionNames.includes(name),name)
+  // mouthClose is baked by the export, the others are controls of the face.
+  for(const name of used)assert(arkitNames.includes(name)&&(name==='mouthClose'||expressionNames.includes(name)),name)
   assert.deepEqual(Object.keys(presets).sort(),['aa','angry','blink','blinkLeft','blinkRight','ee','happy','ih','lookDown','lookLeft',
     'lookRight','lookUp','oh','ou','relaxed','sad','surprised'])
   const {preset,custom}=expressionTable({nodes:[{},{mesh:0},{mesh:1}],
@@ -248,17 +249,18 @@ test('the direction solver aims one arm and reports what is left',()=>{
   assert.ok(fitDirections(evaluate,[[{joint:'arm',to:'elbow',dir}]],{passes:6}).degrees<1)
 })
 
-test('the mouth darkens with depth and leaves the front teeth alone',()=>{
+test('the mouth darkens with depth and the front teeth keep the color of enamel',()=>{
   const geometry=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute([0,0,.1, 0,0,.096, 0,0,.08, 0,0,.03],3))
   const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial())
   shadeMouth(mesh)
   const c=[0,1,2,3].map(i=>geometry.attributes.color.getX(i))
-  assert.equal(c[0],1);assert.equal(c[1],1)
+  near(c[0],.62)
+  assert.ok(c[1]<=c[0]&&c[1]>.98*c[0])
   assert.ok(c[2]<1&&c[2]>c[3]&&c[3]>0)
   assert.ok(mesh.material.vertexColors)
   geometry.setAttribute('color',new T.Float32BufferAttribute(Array(4).fill([.6,.2,.25]).flat(),3))
   shadeMouth(mesh)
-  assert.ok(Math.abs(geometry.attributes.color.getY(0)-.2)<1e-6,'the tint of the gums stays')
+  near(geometry.attributes.color.getY(0),.57*.2)
 })
 
 test('the saved bite and lip fit stays in the mesh, a mood does not',()=>{
@@ -274,4 +276,61 @@ test('the saved bite and lip fit stays in the mesh, a mood does not',()=>{
   assert.deepEqual([...geometry.attributes.position.array],[1,1,3])
   assert.deepEqual(mesh.morphTargetDictionary,{jawOpen:0,mouthClose:1})
   assert.equal(geometry.morphAttributes.position[1].getZ(0),5)
+})
+
+test('hair flat on the scalp stays with the head, the puff above it swings',()=>{
+  assert.equal(swing(.002,.1),0)
+  assert.equal(swing(.05,.1),1)
+  assert.equal(swing(.002,-.05),1)
+})
+
+// A figure of tubes: a torso with arms straight out and a wide shirt over it.
+function dressed({room=.03}={}){
+  const root=new T.Bone(),bones=[root],bone=(name,x,y,parent=root)=>{
+    const b=new T.Bone(),at=parent.getWorldPosition(new T.Vector3())
+    b.name=name;b.position.set(x-at.x,y-at.y,0);parent.add(b);b.updateWorldMatrix(true,true);bones.push(b)
+    return b
+  }
+  root.name='Hips';root.position.y=.95;root.updateMatrixWorld(true)
+  const chest=bone('UpperChest',0,1.25),out=new T.Group()
+  bone('Neck',0,1.43,chest)
+  for(const [side,x] of [['Left',1],['Right',-1]]){
+    bone(side+'UpperLeg',.09*x,.9)
+    const arm=bone(side+'UpperArm',.17*x,1.38,chest),lower=bone(side+'LowerArm',.42*x,1.38,arm)
+    bone(side+'Hand',.66*x,1.38,lower)
+  }
+  out.add(root)
+  const tube=(radius,low,high)=>new T.CylinderGeometry(radius,radius,high-low,48,24,true).translate(0,.5*(low+high),0)
+  const mesh=(geometry,joint,name)=>{
+    const n=geometry.attributes.position.count,index=bones.findIndex(b=>b.name===joint)
+    geometry.setAttribute('skinIndex',new T.BufferAttribute(Uint16Array.from({length:4*n},(_,i)=>i%4?0:index),4))
+    geometry.setAttribute('skinWeight',new T.BufferAttribute(Float32Array.from({length:4*n},(_,i)=>i%4?0:1),4))
+    const m=new T.SkinnedMesh(geometry,new T.MeshBasicMaterial())
+    m.bind(new T.Skeleton(bones.slice()),new T.Matrix4())
+    m.name=name;m.userData.ultrahumanGarment={id:name}
+    out.add(m)
+    return m
+  }
+  const body=tube(.075,0,1.5),shirt=mesh(tube(.075+room,.85,1.42),'UpperChest','shirt')
+  return {out,body,shirt,bone:name=>bones.find(b=>b.name===name),bones}
+}
+const moved=({geometry:{attributes:{position,skinIndex,skinWeight}},skeleton},pattern)=>Array.from({length:position.count},(_,i)=>({y:position.getY(i),
+  w:[0,1,2,3].reduce((sum,j)=>sum+(pattern.test(skeleton.bones[skinIndex.array[4*i+j]].name)?skinWeight.array[4*i+j]:0),0),
+  total:[0,1,2,3].reduce((sum,j)=>sum+skinWeight.array[4*i+j],0)}))
+
+test('the hem of a loose shirt lags behind the hips and fades out above',()=>{
+  const {out,body,shirt,bone}=dressed(),springs=clothSprings(out,body,bone,{sectors:8},[])
+  assert.equal(springs.filter(s=>s.name.includes('hem')).length,8)
+  const rows=moved(shirt,/hem/)
+  for(const {y,w,total} of rows){
+    assert.ok(Math.abs(total-1)<1e-5)
+    if(y>1.06)assert.equal(w,0)
+    if(y<.86)assert.ok(w>.3&&w<=.75+1e-6)
+  }
+})
+
+test('a fitted top gets no springs',()=>{
+  const {out,body,bone}=dressed({room:.004})
+  assert.equal(clothSprings(out,body,bone,{sectors:8},[]).filter(s=>s.name.startsWith('Cloth')).length,0)
+  assert.equal(slack(.004),0)
 })

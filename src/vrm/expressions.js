@@ -36,17 +36,18 @@ export function mouthCloseShape(head,settings){
 
 const both=(name,w)=>({[name+'Left']:w,[name+'Right']:w})
 export const presets={
-  happy:{...both('mouthSmile',.8),...both('cheekSquint',.55),...both('eyeSquint',.3)},
-  angry:{...both('browDown',1),...both('eyeSquint',.35),...both('noseSneer',.4),...both('mouthFrown',.35),...both('mouthPress',.3)},
-  sad:{browInnerUp:1,...both('mouthFrown',.7),mouthShrugLower:.35},
-  relaxed:{...both('mouthSmile',.35),...both('eyeSquint',.4)},
-  surprised:{browInnerUp:.8,...both('browOuterUp',.9),...both('eyeWide',.8),jawOpen:.35},
-  // The jaw alone bares the lower teeth. Lowering the lip too shows the gums.
-  aa:{jawOpen:.5,...both('mouthUpperUp',.3)},
-  ih:{jawOpen:.2,...both('mouthStretch',.2),...both('mouthLowerDown',.1),...both('mouthUpperUp',.25),...both('mouthSmile',.15)},
-  ou:{jawOpen:.06,mouthFunnel:.12,mouthPucker:.95},
-  ee:{jawOpen:.18,...both('mouthStretch',.2),...both('mouthSmile',.4),...both('mouthLowerDown',.1),...both('mouthUpperUp',.3)},
-  oh:{jawOpen:.4,mouthFunnel:.35,mouthPucker:.45},
+  // Fitted to drawn expressions of this kind of face, point by point, with the
+  // lips within about a millimetre. Lifting the lip further bares the gums.
+  happy:{...both('mouthSmile',.74),...both('mouthDimple',.18),...both('mouthStretch',.12),...both('mouthUpperUp',.25),...both('cheekSquint',.5),...both('eyeSquint',.38)},
+  angry:{...both('browDown',1),...both('eyeSquint',.55),...both('noseSneer',.35),...both('mouthPress',.4),...both('mouthFrown',.25),mouthShrugLower:.35},
+  sad:{browInnerUp:.95,...both('browDown',.25),...both('mouthFrown',.45),...both('eyeBlink',.22),...both('eyeSquint',.15),mouthPucker:.12,mouthShrugLower:.15},
+  relaxed:{...both('mouthSmile',.35),...both('eyeSquint',.3),...both('cheekSquint',.15)},
+  surprised:{browInnerUp:.65,...both('browOuterUp',.8),...both('eyeWide',.5),jawOpen:.42,mouthPucker:.25,mouthFunnel:.08},
+  aa:{jawOpen:.62,mouthFunnel:.22,...both('mouthUpperUp',.13),...both('mouthSmile',.08),mouthPucker:.06},
+  ih:{jawOpen:.2,...both('mouthStretch',.28),mouthFunnel:.15,mouthPucker:.2,...both('mouthUpperUp',.08),...both('mouthLowerDown',.05)},
+  ou:{jawOpen:.22,mouthFunnel:.6,mouthPucker:.85,mouthClose:.12},
+  ee:{jawOpen:.17,...both('mouthStretch',.22),...both('mouthSmile',.2),...both('mouthUpperUp',.12),mouthFunnel:.15,...both('mouthLowerDown',.08)},
+  oh:{jawOpen:.48,mouthFunnel:.45,mouthPucker:.7,mouthClose:.12},
   blink:both('eyeBlink',1),
   blinkLeft:{eyeBlinkLeft:1},
   blinkRight:{eyeBlinkRight:1},

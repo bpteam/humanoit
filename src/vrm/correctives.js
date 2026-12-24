@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {fitDirections} from './pose.js'
+import {smoothShape} from './springs.js'
 
 // The editor reshapes shoulders and chest for every arm pose with helper
 // joints. A VRM humanoid has none, so each arm direction below stores the
@@ -107,7 +108,8 @@ export async function sampleArms({ctx,state,resting,body,garments,sources,progre
       driver.poses.push({expression:expression(side,id),direction:direction(m)})
       stage.update(m,{...state.look,shade:'studio'},false)
       for(const {mesh,read,bones} of parts){
-        const delta=unskinned(mesh.geometry,read(),bones.map(move))
+        const exact=unskinned(mesh.geometry,read(),bones.map(move))
+        const delta=mesh===body?exact:smoothShape(mesh.geometry,exact)
         if(delta.some(Boolean))mesh.geometry.setAttribute(attribute(expression(side,id)),new T.BufferAttribute(delta,3))
       }
     }

@@ -65,14 +65,14 @@ export function splitFace(mesh){
 const opaque=mat=>!mat.transparent&&!mat.alphaTest&&!(mat.transmission>0)&&(mat.opacity??1)===1
 // Viewers cast no shadow into the mouth, so the tongue and molars would glow
 // between the lips. Darken them by their depth behind the front teeth.
-export function shadeMouth(mesh,{lit=.006,dark=.04,floor=.12}={}){
+export function shadeMouth(mesh,{lit=.002,dark=.034,floor=.07,enamel=[.62,.57,.5]}={}){
   // Gums, tongue and enamel already keep their tints in the vertex colors.
   const {position,color:tint}=mesh.geometry.attributes,color=new Float32Array(3*position.count)
   let front=-Infinity
   for(let i=0;i<position.count;i++)front=Math.max(front,position.getZ(i))
   for(let i=0;i<position.count;i++){
     const t=Math.min(1,Math.max(0,(front-position.getZ(i)-lit)/(dark-lit)))
-    for(let k=0;k<3;k++)color[3*i+k]=(tint?.getComponent(i,k)??1)*(1-(1-floor)*t*t*(3-2*t))
+    for(let k=0;k<3;k++)color[3*i+k]=enamel[k]*(tint?.getComponent(i,k)??1)*(1-(1-floor)*t*t*(3-2*t))
   }
   mesh.geometry.setAttribute('color',new T.BufferAttribute(color,3))
   for(const mat of [mesh.material].flat())mat.vertexColors=true
@@ -97,22 +97,44 @@ export function wetEyes(eyes){
   }
 }
 
+// The same surface with a weaker highlight, which only physical ones carry.
+export function dull(source,specularIntensity){
+  const mat=new T.MeshPhysicalMaterial()
+  T.MeshStandardMaterial.prototype.copy.call(mat,source)
+  return Object.assign(mat,{defines:{STANDARD:'',PHYSICAL:''},specularIntensity})
+}
+
 // Lashes and brows are thinner than a pixel. A full highlight on them turns
 // into white sparks, so they keep only a trace of it.
 export function dullFibers(root,names=['Articulated lashes','Fitted brow fibers','Peach fuzz']){
   root.traverse(mesh=>{
     if(!names.includes(mesh.material?.name||mesh.name))return
-    const mat=new T.MeshPhysicalMaterial({specularIntensity:0})
-    T.MeshStandardMaterial.prototype.copy.call(mat,mesh.material)
-    mat.defines={STANDARD:'',PHYSICAL:''}
-    mat.name=mesh.material.name||mesh.name;mat.roughness=Math.max(.6,mat.roughness)
+    const mat=dull(mesh.material,0)
+    mat.name||=mesh.name;mat.roughness=Math.max(.6,mat.roughness)
     mesh.material=mat
   })
 }
 
+// In life the lower lip covers most of the lower teeth in every open vowel.
+// The fitted arch stands about one crown too high for that, unseen while the
+// lips are closed. Sink what the jaw carries, further as it opens.
+export function lowerArch(mesh,{rest=.0022,open=.004}={}){
+  const {geometry}=mesh,shapes=geometry.morphAttributes.position??[]
+  const jaw=shapes[mesh.morphTargetDictionary?.jawOpen??shapes.findIndex(a=>a.name==='jawOpen')],{position}=geometry.attributes
+  if(!jaw)return
+  for(let i=0;i<position.count;i++){
+    const share=Math.min(1,Math.hypot(jaw.getX(i),jaw.getY(i),jaw.getZ(i))/.004)
+    if(!share)continue
+    position.setY(i,position.getY(i)-rest*share)
+    jaw.setY(i,jaw.getY(i)-open*share)
+  }
+  position.needsUpdate=jaw.needsUpdate=true
+}
+
 // Skin pressed under solid cloth pokes through it once a joint bends. Remove
-// it, keeping a margin inside every neckline, sleeve and hem.
-export function hideCovered(mesh,garments,{reach=.03,margin=.022}={}){
+// it, keeping a margin inside every neckline, sleeve and hem. That margin sinks
+// under the cloth, deeper the further it is from the edge.
+export function hideCovered(mesh,garments,{reach=.03,margin=.022,sink=.006}={}){
   const {geometry}=mesh,{position,normal}=geometry.attributes,count=position.count
   const covers=garments.filter(g=>[g.material].flat().every(opaque)).map(g=>new MeshBVH(g.geometry,{indirect:true}))
   if(!covers.length)return 0
@@ -132,13 +154,22 @@ export function hideCovered(mesh,garments,{reach=.03,margin=.022}={}){
     if(!cells.has(k))cells.set(k,[])
     cells.get(k).push(v)
   }
-  function nearOpening(v){
+  function toOpening(v){
+    let best=margin*margin
     const x=cell(v.x),y=cell(v.y),z=cell(v.z)
     for(let i=-1;i<2;i++)for(let j=-1;j<2;j++)for(let k=-1;k<2;k++)
-      if(cells.get(key(x+i,y+j,z+k))?.some(q=>q.distanceToSquared(v)<margin*margin))return true
-    return false
+      for(const q of cells.get(key(x+i,y+j,z+k))??[])best=Math.min(best,q.distanceToSquared(v))
+    return Math.sqrt(best)
   }
-  for(let i=0;i<count;i++)if(covered[i]&&nearOpening(p.fromBufferAttribute(position,i)))covered[i]=0
+  const inward=new T.Vector3()
+  for(let i=0;i<count;i++)if(covered[i]){
+    const d=toOpening(p.fromBufferAttribute(position,i))
+    if(d>=margin)continue
+    covered[i]=0
+    p.addScaledVector(inward.fromBufferAttribute(normal,i).normalize(),-sink*Math.min(1,d/(margin/2)))
+    position.setXYZ(i,p.x,p.y,p.z)
+  }
+  position.needsUpdate=true
   const index=geometry.index.array,ids=[]
   for(let i=0;i<index.length;i+=3)if(!(covered[index[i]]&&covered[index[i+1]]&&covered[index[i+2]]))ids.push(index[i],index[i+1],index[i+2])
   const removed=(index.length-ids.length)/3

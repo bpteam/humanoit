@@ -90,9 +90,15 @@ function hairMaterials(source,soft){
   return soft?[solid,source]:solid
 }
 
+// Share of a hair point that swings. Hair combed flat against the scalp moves
+// with the head: a chain would push it through the skin and bare the scalp.
+export function swing(gap,above){
+  return 1-(1-smooth(.008,.04,gap))*smooth(-.02,.03,above)
+}
+
 // `strands` holds the single hairs. A groom that the editor draws from strands
 // alone drops the cards, a hybrid one keeps them underneath.
-export function hairSprings(out,head,cards,frames,groups,groom,{chains,joints,soft},strands){
+export function hairSprings(out,head,skin,cards,frames,groups,groom,{chains,joints,soft},strands){
   const source=out.getObjectByName('Baked hair cards')
   if(!source)return []
   const {position}=source.geometry.attributes
@@ -137,10 +143,14 @@ export function hairSprings(out,head,cards,frames,groups,groom,{chains,joints,so
     springs.push({name:'Hair '+(c+1),nodes,hitRadius:.012,stiffness:.15+.5*stiffness,
       dragForce:.25+.45*damping,gravityPower:.06*clamp(length/.3,0,1)})
   }
+  const scalp=new MeshBVH(skin,{indirect:true}),level=world(head).y,p=new T.Vector3(),hit={}
   // Every layer lists the same joints in the same order.
   for(const {mesh,lockIds,stations} of layers)for(let i=0;i<lockIds.length;i++){
     const row=owner.get(lockIds[i])
-    writeRow(mesh.geometry,i,row?along(row.stops,stations[i]).map(([k,w])=>[k<0?0:row.ids[k],w]):[[0,1]])
+    if(!row){writeRow(mesh.geometry,i,[[0,1]]);continue}
+    p.fromBufferAttribute(mesh.geometry.attributes.position,i)
+    const above=p.y-level,gap=above>-.02?scalp.closestPointToPoint(p,hit,0,.04)?.distance??1:1,free=swing(gap,above)
+    writeRow(mesh.geometry,i,[[0,1-free],...along(row.stops,stations[i]).map(([k,w])=>[k<0?0:row.ids[k],free*w])])
   }
   // Hair has far more vertices than the body, so its weights take 16 bits.
   for(const {mesh:{geometry}} of layers){
@@ -334,6 +344,93 @@ export function necklace(id,meshes,bvh,chest,neck){
   return [{name:'Necklace '+id,nodes,hitRadius:.02,stiffness:2,dragForce:.2,gravityPower:.4,free:true,
     colliders:[{name:'Necklace '+id,node:chest,a:center,b:center,radius}]}]
 }
+
+// Share of a loose garment point that lags behind the body: none where the
+// cloth lies on the skin, so a swing never carries it further than its own room.
+export const slack=(gap,from=.012,to=.05)=>smooth(from,to,gap)
+
+// Shirts and jackets: the hem, the sleeves and the collar points lag behind the
+// body by the room they have.
+function loose(id,meshes,bvh,bone,{hip,neck},{sectors},hemmed){
+  const springs=[],gaps=new Map(meshes.map(mesh=>[mesh,distances(mesh,bvh)]))
+  const rows=meshes.flatMap(mesh=>Array.from({length:mesh.geometry.attributes.position.count},(_,i)=>({mesh,i,p:new T.Vector3().fromBufferAttribute(mesh.geometry.attributes.position,i),d:gaps.get(mesh)[i]})))
+  const ys=rows.map(r=>r.p.y)
+  // Tops only: they reach the chest and are loose somewhere.
+  if(quantile(ys,.95)<hip+.2||quantile(ys,.5)<hip||quantile(rows.map(r=>r.d),.7)<.015)return springs
+  const add=(name,parent,points,settings)=>{
+    const nodes=chain(parent,'Cloth'+id+'_'+name,points)
+    springs.push({name:'Cloth '+id+' '+name,nodes,hitRadius:.01,...settings})
+    return new Map(meshes.map(mesh=>[mesh,extend(mesh,nodes.slice(0,1))[0]]))
+  }
+  // The share a point holds on an arm bone goes to that bone's own lagging copy.
+  // Forearms move fast, hence the stiff cuff. It rides on the arm, so the body
+  // colliders the arm passes must not push it.
+  for(const side of ['Left','Right'])for(const [from,to,near,far,most] of [['UpperArm','LowerArm',.01,.04,.35],['LowerArm','Hand',.01,.03,.45]]){
+    const source=bone(side+from),a=world(source),b=world(bone(side+to)),axis=b.clone().sub(a),length=axis.length()
+    const held=rows.flatMap(({mesh,i,p,d})=>{
+      const joint=mesh.skeleton.bones.indexOf(source),w=joint<0?0:readRow(mesh.geometry,i,1).reduce((n,[j,w])=>n+(j===joint?w:0),0)
+      return w>.05?[{mesh,i,joint,w,d,t:p.clone().sub(a).dot(axis)/length**2}]:[]
+    })
+    if(held.length<30)continue
+    const end=clamp(quantile(held.map(r=>r.t),.98),.2,1)
+    if(quantile(held.map(r=>r.d),.7)<near)continue
+    const ids=add(side+from,source,[a,a.clone().addScaledVector(axis,end)],{stiffness:3,dragForce:.65,gravityPower:.12,free:true})
+    for(const {mesh,i,joint,w,d,t} of held){
+      const moved=w*most*slack(d,near,far)*smooth(0,.6,t/end)
+      if(moved<.004)continue
+      writeRow(mesh.geometry,i,[...readRow(mesh.geometry,i,1).map(([j,v])=>[j,j===joint?v-moved:v]),[ids.get(mesh),moved]])
+    }
+  }
+  const give=(row,parts)=>{
+    const sum=parts.reduce((n,[,w])=>n+w,0)
+    if(sum>.004)writeRow(row.mesh.geometry,row.i,[...readRow(row.mesh.geometry,row.i,1-sum),...parts.map(([ids,w])=>[ids.get(row.mesh),w])])
+  }
+  // An untucked hem, in sectors around the hips. Hanging arms rest against it and
+  // would hold it pushed aside, so it ignores the colliders as well.
+  const arm=Math.abs(world(bone('LeftUpperArm')).x),torso=rows.filter(r=>Math.abs(r.p.x)<arm+.05),bottom=quantile(torso.map(r=>r.p.y),.01),top=bottom+.2
+  const edge=torso.filter(r=>r.p.y<bottom+.05)
+  if(!hemmed&&bottom<hip+.1&&edge.length>30&&quantile(edge.map(r=>r.d),.5)>.012){
+    const turn=2*Math.PI/sectors,wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)),z=quantile(edge.map(r=>r.p.z),.5),angle=p=>Math.atan2(p.x,p.z-z)
+    const columns=[]
+    for(let s=0;s<sectors;s++){
+      const near=edge.filter(r=>Math.abs(wrap(angle(r.p)-s*turn))<.5*turn)
+      if(near.length<8)continue
+      const tip=near.reduce((sum,r)=>sum.add(r.p),new T.Vector3()).divideScalar(near.length)
+      tip.y=bottom
+      columns.push({s,ids:add('hem'+(s+1),bone('Hips'),[tip.clone().setY(top),tip],{stiffness:.04,dragForce:.04,gravityPower:0,free:true})})
+    }
+    for(const r of torso){
+      const free=.75*slack(r.d,.008,.04)*smooth(0,1,(top-r.p.y)/(top-bottom))
+      if(free<=0)continue
+      const near=columns.map(c=>[Math.max(0,1-Math.abs(wrap(angle(r.p)-c.s*turn))/turn),c]).filter(([w])=>w>0),total=near.reduce((n,[w])=>n+w,0)
+      if(total)give(r,near.map(([w,c])=>[c.ids,free*w/total]))
+    }
+  }
+  // Collar points hang over the shirt from the fold around the neck.
+  const collar=rows.filter(r=>collarPoint(r)&&r.p.z>world(bone('Neck')).z)
+  for(const sign of [1,-1]){
+    const half=collar.filter(r=>sign*r.p.x>0)
+    if(half.length<30)continue
+    const high=quantile(half.map(r=>r.p.y),.98),low=quantile(half.map(r=>r.p.y),.01)
+    if(high-low<.05||high<neck-.08)continue
+    const mean=(from,to)=>{const near=half.filter(r=>r.p.y>=from&&r.p.y<=to);return near.reduce((sum,r)=>sum.add(r.p),new T.Vector3()).divideScalar(near.length||1)}
+    const ids=add((sign>0?'Left':'Right')+'Collar',bone('UpperChest'),[mean(high-.015,high+1),mean(low-1,low+.015)],{stiffness:.3,dragForce:.2,gravityPower:0,free:true})
+    for(const r of half)give(r,[[ids,.8*smooth(.25,1,(high-r.p.y)/(high-low))]])
+  }
+  return springs
+}
+// Garments name their materials after the parts of the pattern.
+function collarPoint({mesh,i}){
+  let own=mesh.userData.collarPoints
+  if(!own){
+    own=new Set()
+    const materials=[mesh.material].flat(),{groups,index}=mesh.geometry
+    for(const {start,count,materialIndex} of groups)if(/collar/i.test(materials[materialIndex]?.name))for(let k=start;k<start+count;k++)own.add(index?index.getX(k):k)
+    Object.defineProperty(mesh.userData,'collarPoints',{value:own,configurable:true,enumerable:false})
+  }
+  return own.has(i)
+}
+
 export function clothSprings(out,body,bone,budget,constraints){
   const garments=new Map()
   out.traverse(mesh=>{
@@ -349,8 +446,9 @@ export function clothSprings(out,body,bone,budget,constraints){
   let id=0
   for(const meshes of garments.values()){
     id++
-    springs.push(...hem(id,meshes,bvh,bone,{hip,leg},budget,constraints)??meshes.flatMap((mesh,i)=>hanging(id+(i?'_'+i:''),mesh,bvh,neck.y)))
-    springs.push(...necklace(id,meshes,bvh,bone('UpperChest'),neck))
+    const skirt=hem(id,meshes,bvh,bone,{hip,leg},budget,constraints)
+    springs.push(...skirt??meshes.flatMap((mesh,i)=>hanging(id+(i?'_'+i:''),mesh,bvh,neck.y)),
+      ...loose(id,meshes,bvh,bone,{hip,neck:neck.y},budget,skirt),...necklace(id,meshes,bvh,bone('UpperChest'),neck))
   }
   return springs
 }
@@ -388,11 +486,13 @@ export function bodyColliders(body,bones,bone){
   return colliders
 }
 
-// Garments copy weights from the nearest skin, which jumps between an arm and
-// the torso. Average them over the cloth so its edges bend evenly.
-export function smoothWeights(mesh,passes=6){
-  const {geometry}=mesh,{position,skinIndex,skinWeight}=geometry.attributes,index=geometry.index.array
-  const n=position.count,joints=mesh.skeleton.bones.length,weld=new Int32Array(n),seen=new Map()
+// Average rows of numbers over the surface of a mesh. Vertices split by a UV
+// seam count as one. Sewn parts, such as a rim and its cloth, share no edges,
+// so points closer than the gap average together as well.
+const sewn=.004
+function smoothed(geometry,width,passes,read){
+  const {position}=geometry.attributes,index=geometry.index.array
+  const n=position.count,weld=new Int32Array(n),seen=new Map()
   for(let i=0;i<n;i++){
     const key=[0,1,2].map(j=>Math.round(position.array[3*i+j]*1e5)).join()
     if(!seen.has(key))seen.set(key,seen.size)
@@ -403,30 +503,58 @@ export function smoothWeights(mesh,passes=6){
     const a=weld[index[i+j]],b=weld[index[i+(j+1)%3]]
     if(a!==b)edges.add(Math.min(a,b)*count+Math.max(a,b))
   }
-  let current=new Float32Array(count*joints)
+  const cells=new Map(),cell=(i,j)=>Math.floor(position.array[3*i+j]/sewn),first=new Int32Array(count).fill(-1)
   for(let i=0;i<n;i++){
-    const row=weld[i]*joints
-    current.fill(0,row,row+joints)
-    for(let j=0;j<4;j++)current[row+skinIndex.array[4*i+j]]+=skinWeight.array[4*i+j]
+    if(first[weld[i]]>=0)continue
+    first[weld[i]]=i
+    const [x,y,z]=[0,1,2].map(j=>cell(i,j))
+    for(let a=-1;a<2;a++)for(let b=-1;b<2;b++)for(let c=-1;c<2;c++)for(const k of cells.get([x+a,y+b,z+c].join())??[]){
+      const d=Math.hypot(...[0,1,2].map(j=>position.array[3*i+j]-position.array[3*k+j]))
+      if(d<sewn)edges.add(weld[k]*count+weld[i])
+    }
+    const key=[x,y,z].join()
+    if(!cells.has(key))cells.set(key,[])
+    cells.get(key).push(i)
+  }
+  let current=new Float32Array(count*width)
+  for(let i=0;i<n;i++){
+    const row=weld[i]*width
+    current.fill(0,row,row+width)
+    read(i,(j,v)=>{current[row+j]+=v})
   }
   for(let pass=0;pass<passes;pass++){
     const next=current.slice(),degree=new Float32Array(count).fill(1)
     for(const edge of edges){
       const a=Math.floor(edge/count),b=edge%count
       degree[a]++;degree[b]++
-      for(let j=0;j<joints;j++){
-        next[a*joints+j]+=current[b*joints+j]
-        next[b*joints+j]+=current[a*joints+j]
+      for(let j=0;j<width;j++){
+        next[a*width+j]+=current[b*width+j]
+        next[b*width+j]+=current[a*width+j]
       }
     }
-    for(let i=0;i<count;i++)for(let j=0;j<joints;j++)next[i*joints+j]/=degree[i]
+    for(let i=0;i<count;i++)for(let j=0;j<width;j++)next[i*width+j]/=degree[i]
     current=next
   }
-  for(let i=0;i<n;i++){
+  return (i,j)=>current[weld[i]*width+j]
+}
+
+// Garments copy weights from the nearest skin, which jumps between an arm and
+// the torso. Average them over the cloth so its edges bend evenly.
+export function smoothWeights(mesh,passes=6){
+  const {geometry}=mesh,{position,skinIndex,skinWeight}=geometry.attributes,joints=mesh.skeleton.bones.length
+  const at=smoothed(geometry,joints,passes,(i,add)=>{for(let j=0;j<4;j++)add(skinIndex.array[4*i+j],skinWeight.array[4*i+j])})
+  for(let i=0;i<position.count;i++){
     const row=[]
-    for(let j=0;j<joints;j++)if(current[weld[i]*joints+j]>0)row.push([j,current[weld[i]*joints+j]])
+    for(let j=0;j<joints;j++)if(at(i,j)>0)row.push([j,at(i,j)])
     writeRow(geometry,i,row)
   }
+}
+
+// The live cloth follows its nearest skin too, so its pose shapes tear the rim
+// of a neckline or armhole in steps.
+export function smoothShape(geometry,delta,passes=60){
+  const at=smoothed(geometry,3,passes,(i,add)=>{for(let j=0;j<3;j++)add(j,delta[3*i+j])})
+  return delta.map((_,k)=>at(Math.floor(k/3),k%3))
 }
 
 // Convert to node space while the skeleton is still in its bind pose. The

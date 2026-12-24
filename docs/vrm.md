@@ -8,9 +8,9 @@
 | Expressions | All VRM presets, plus all 52 ARKit shapes as custom expressions under their ARKit names. `mouthClose` works on top of `jawOpen`, as in ARKit |
 | Gaze | Expression based. The rig has no eye bones |
 | Shoulders | Ten extra expressions, `leftArmDown` to `rightArmAcross`, hold the shoulder, chest and clothing shape of the editor for five directions of each arm. See [Shoulder shapes](#shoulder-shapes) |
-| Hair | Desktop: every hair of the groom as its own ribbon, over textured cards if the hairstyle uses **Hybrid**. Phones: a quarter of the hairs, wider, over the cards of a **Hybrid** hairstyle. Both swing on spring chains from the hairstyle's own locks |
+| Hair | Desktop: every hair of the groom as its own ribbon, over textured cards if the hairstyle uses **Hybrid**. Phones: a quarter of the hairs, wider, over the cards of a **Hybrid** hairstyle. Both swing on spring chains from the hairstyle's own locks. Hair combed flat to the scalp stays with the head |
 | Breasts | One spring on each side, tuned by the Dynamics settings |
-| Clothing | Springs on skirts, dresses and other hanging parts. Fitted clothes follow the body |
+| Clothing | Springs on skirts, dresses and other hanging parts. The untucked hem, sleeves and collar points of a loose top lag behind the body, by no more than the room between cloth and skin allows. Fitted clothes follow the body |
 | Necklaces | The front of a thin metal chain swings with its pendant. A collider under the skin keeps it off the chest |
 
 The desktop file favors looks over size. A groom of 20,000 curly hairs takes about 2.5 million triangles and 100 MB. Turn on MSAA in the viewer, because single hairs are thinner than a pixel. For weaker devices export the phone version.

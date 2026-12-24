@@ -6,7 +6,7 @@ import {gameRigProfiles} from '../rig/game.js'
 import {withBakedHair} from '../hair-studio/bake.js'
 import {physicsSettings} from '../epic/breasts.js'
 import {fitTPose} from './pose.js'
-import {bakeShape,hideCovered,shadeMouth,dullFibers,wetEyes,simplified,splitFace} from './geometry.js'
+import {bakeShape,hideCovered,shadeMouth,lowerArch,dull,dullFibers,wetEyes,simplified,splitFace} from './geometry.js'
 import {expressionTable,mouthCloseShape,restingShape} from './expressions.js'
 import {sampleArms,finishCorrectives,extensionName} from './correctives.js'
 import {strandMesh,shadeScalp} from './strands.js'
@@ -130,7 +130,7 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
           strands=strandMesh(studio,state.look,budget.hair.strands)
           shadeScalp(body,strands.sky,matrix)
         }
-        springs.push(...hairSprings(out,bone('Head'),cards,{centers:rig.frames.centers,matrix},clusters.groups,state.look.groom,budget.hair,strands))
+        springs.push(...hairSprings(out,bone('Head'),body.geometry,cards,{centers:rig.frames.centers,matrix},clusters.groups,state.look.groom,budget.hair,strands))
       }
       root.updateMatrixWorld(true)
       const eye=out.getObjectByName('Left eye')
@@ -146,7 +146,11 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
       const teeth=out.getObjectByName('Teeth')
       // Both arches move rigidly, so no expression depends on their density.
       if(teeth&&budget.teeth)teeth.geometry=await simplified(teeth.geometry,budget.teeth,.02)
-      if(teeth)shadeMouth(teeth)
+      if(teeth){
+        shadeMouth(teeth)
+        lowerArch(teeth)
+        teeth.material=dull(teeth.material,.08)
+      }
       dullFibers(out)
       wetEyes(['Left eye','Right eye'].map(n=>out.getObjectByName(n)).filter(o=>o?.isMesh))
       if(budget.ratio){
