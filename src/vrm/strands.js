@@ -11,6 +11,7 @@ const {lerp,smoothstep}=T.MathUtils
 const fract=x=>x-Math.floor(x)
 // Largest distance between the curve and its ribbon, and the longest straight
 // piece, both in metres. Curls keep their shape, combed hair stays light.
+const sun=new T.Vector3(.35,.72,.6).normalize()
 const tolerance=.0002,longest=.012,maxSteps=4
 
 // The editor's curve between two knots, as in sampleFiber.
@@ -99,7 +100,9 @@ export function strandMesh({view,scalp,locks},look,{share=1,limit=tolerance,reac
       const c=sample(accent[guide],guideStation/(N-1),s,guide)
       const open=sky(p),root=1-(groom.roots??32)*.01*.48*(1-smoothstep(s,0,.034))
       const tip=1+.004*(groom.tips??15)*smoothstep(station/(N-1),.42,1)
-      const value=root*tip*seed*lerp(.3,1,open)
+      // A hair is brightest where it runs across the light. Viewers shade the
+      // ribbon like a wall, so without this every curl melts into one gray.
+      const across=1-dir.dot(sun)**2,value=root*tip*seed*lerp(.06,1,open)*lerp(.3,1.9,across**3)
       const v=position.length/3
       for(const f of [-1,1]){
         position.push(p.x+f*radius*side.x,p.y+f*radius*side.y,p.z+f*radius*side.z)
@@ -125,7 +128,7 @@ export function strandMesh({view,scalp,locks},look,{share=1,limit=tolerance,reac
   geometry.setIndex(new T.BufferAttribute(Uint32Array.from(index),1))
   const gloss=(groom.gloss??35)*.01
   const material=new T.MeshPhysicalMaterial({name:'Hair strands',vertexColors:true,roughness:.77-.36*gloss,
-    anisotropy:.32+.45*gloss,specularIntensity:.35})
+    anisotropy:.32+.45*gloss,specularIntensity:.16})
   const mesh=new T.Mesh(geometry,material)
   mesh.name='Hair strands'
   mesh.dispose=()=>{geometry.dispose();material.dispose()}

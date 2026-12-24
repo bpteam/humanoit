@@ -6,7 +6,7 @@ import {gameRigProfiles} from '../rig/game.js'
 import {withBakedHair} from '../hair-studio/bake.js'
 import {physicsSettings} from '../epic/breasts.js'
 import {fitTPose} from './pose.js'
-import {bakeShape,hideCovered,shadeMouth,simplified,splitFace} from './geometry.js'
+import {bakeShape,hideCovered,shadeMouth,dullFibers,wetEyes,simplified,splitFace} from './geometry.js'
 import {expressionTable,mouthCloseShape,restingShape} from './expressions.js'
 import {sampleArms,finishCorrectives,extensionName} from './correctives.js'
 import {strandMesh,shadeScalp} from './strands.js'
@@ -120,7 +120,7 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
       const springs=clothSprings(out,body.geometry,bone,budget.cloth,constraints)
       springs.push(...breastSprings(out,bone('UpperChest'),apexes,physics))
       // After the springs: they change the skin weights these shapes correct.
-      correctives=await sampleArms({ctx,state,body,garments:worn,sources,progress})
+      correctives=await sampleArms({ctx,state,resting:project.pose==='relaxed'?project:null,body,garments:worn,sources,progress})
       const hair=out.getObjectByName('Baked hair cards')
       if(hair&&studio?.locks){
         const {cards,clusters,rig}=studio.locks
@@ -147,6 +147,8 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
       // Both arches move rigidly, so no expression depends on their density.
       if(teeth&&budget.teeth)teeth.geometry=await simplified(teeth.geometry,budget.teeth,.02)
       if(teeth)shadeMouth(teeth)
+      dullFibers(out)
+      wetEyes(['Left eye','Right eye'].map(n=>out.getObjectByName(n)).filter(o=>o?.isMesh))
       if(budget.ratio){
         out.traverse(o=>{
           // Refraction costs a second pass over the scene in every frame.
@@ -183,7 +185,7 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
       writer.extensionsUsed[extensionName]=writer.extensionsUsed.VRMC_vrm=writer.extensionsUsed.VRMC_springBone=true
     }})
     return await withBakedHair(ctx,()=>glb(ctx.stage,name,Math.min(ctx.resolution||2048,budget.textureSize??Infinity),
-      {state,shapes,game:{profile:'godot'},prepare,plugin,progress}))
+      {state,shapes,reflections:true,game:{profile:'godot'},prepare,plugin,progress}))
   }finally{strands?.mesh.dispose();ctx.draw();ctx.repaint()}
 }
 

@@ -61,7 +61,7 @@ function materialMap(pixels,w,h,name,srgb=false){
   tex.generateMipmaps=true;tex.needsUpdate=true
   return tex
 }
-export function bakeOutfit(stage,geometry,resolution=2048,{tile=null,onGroom,projection,preview=false,expressionAtlas}={}){
+export function bakeOutfit(stage,geometry,resolution=2048,{tile=null,onGroom,projection,preview=false,expressionAtlas,reflections=false}={}){
   const {figure,renderer}=stage,{surface,body}=figure
   if(surface.overrides?.pending)throw Error('Skin maps are still loading. Retry the export when the preview is ready.')
   const motion=!preview&&tile===0&&stage.look.faceFidelity&&surface.motion?.active
@@ -105,6 +105,7 @@ export function bakeOutfit(stage,geometry,resolution=2048,{tile=null,onGroom,pro
       varying vec3 surfaceN;
       varying float vFiberAccess;
       uniform int bakeOutput;
+      uniform vec4 skinLight;
       uniform bool separateMaps,bakeAperture,faceTile,groomPreview;
       void main(){
         // glTF occlusion attenuates ambient light only. Retain the local
@@ -128,6 +129,13 @@ export function bakeOutfit(stage,geometry,resolution=2048,{tile=null,onGroom,pro
           float ambient=mix(1.,access,nose);
           if(!separateMaps)ambient*=vFiberAccess;
           gl_FragColor=vec4(ambient,clamp(mix(r,.63,clayMode),.1,1.),s.paint.metal*(1.-s.cloth)*(1.-s.stocking)*(1.-clayMode),groomPreview?vFiberAccess:1.);
+        }else if(bakeOutput==7){
+          // How much of a plain dielectric highlight the live skin returns.
+          // Other viewers light the lip seal and the nostrils from every side.
+          float lips=.67+.21*lipBorder(vForm)+.25*vFeatures.w,skin=skinMask()*(1.-s.cloth)*(1.-s.stocking);
+          float shine=mix(lips,skinLight.x*1.56*skinLight.w*s.paint.specular*2./.04,skin);
+          shine=mix(shine,1.,max(s.cloth,s.stocking))*(1.-.992*vFeatures.y)*mix(1.,access,nose);
+          gl_FragColor=vec4(1.,1.,1.,clamp(shine,.004,1.));
         }else if(bakeOutput==4){
           gl_FragColor=vec4(s.motionColorDelta*.5+.5,1.);
         }else if(bakeOutput==5){
@@ -163,6 +171,7 @@ export function bakeOutfit(stage,geometry,resolution=2048,{tile=null,onGroom,pro
   const prev=renderer.getRenderTarget(),alpha=renderer.getClearAlpha(),color=renderer.getClearColor(new T.Color())
   const target=new T.WebGLRenderTarget(w,h,{depthBuffer:false,stencilBuffer:false})
   const maps=[]
+  let shine=null
   try{
     renderer.setRenderTarget(target)
     renderer.setClearColor(0,0)
@@ -175,6 +184,17 @@ export function bakeOutfit(stage,geometry,resolution=2048,{tile=null,onGroom,pro
       for(let j=3;j<pixels.length;j+=256)if(pixels[j])populated++
       if(populated<w*h/1600)throw Error('The graphics device could not bake the material atlas.')
       maps.push(pixels)
+    }
+    if(reflections){
+      const sw=w>>2,sh=h>>2,small=new T.WebGLRenderTarget(sw,sh,{depthBuffer:false,stencilBuffer:false}),pixels=new Uint8Array(sw*sh*4)
+      try{
+        renderer.setRenderTarget(small)
+        uniforms.bakeOutput.value=7;mat.uniformsNeedUpdate=true
+        renderer.render(mesh,camera)
+        renderer.readRenderTargetPixels(small,0,0,sw,sh,pixels)
+      }finally{small.dispose()}
+      dilate([pixels],sw,sh,Math.ceil(sh/185))
+      shine=materialMap(pixels,sw,sh,'Surface reflections')
     }
     expressionAtlas?.bake(renderer,mesh,camera,dilate)
   }finally{
@@ -207,5 +227,5 @@ export function bakeOutfit(stage,geometry,resolution=2048,{tile=null,onGroom,pro
   const map=materialMap(albedo,w,h,'Surface color',true)
   const roughnessMap=materialMap(roughness,w,h,'Surface roughness')
   const normalMap=materialMap(normal,w,h,'Surface normal')
-  return new T.MeshStandardMaterial({map,normalMap,roughnessMap,aoMap:aperture?roughnessMap:null,metalnessMap:roughnessMap,roughness:1,metalness:surface.makeup?.enabled?1:0,name:'Character surface'})
+  return new T[shine?'MeshPhysicalMaterial':'MeshStandardMaterial']({...(shine&&{specularIntensityMap:shine}),map,normalMap,roughnessMap,aoMap:aperture?roughnessMap:null,metalnessMap:roughnessMap,roughness:1,metalness:surface.makeup?.enabled?1:0,name:'Character surface'})
 }

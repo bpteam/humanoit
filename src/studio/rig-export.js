@@ -69,7 +69,7 @@ function prepareSource(stage,title,resolution,rigged,assembly,shapes,items=[]){
   if(fibers)out.userData.faceHair=fibers.manifest
   const atlas=assembly&&expressionAtlas(stage,resolution)
   const material=rigged?bakeOutfit(stage,g,resolution,{
-    expressionAtlas:atlas,
+    expressionAtlas:atlas,reflections:assembly?.reflections===true,
     onGroom:atlas=>{if(fibers)fibers.manifest.atlas=atlas}
   }):new T.MeshStandardMaterial({name:'Body'})
   if(rigged)skinSurface(g,b,m)
@@ -236,6 +236,7 @@ export async function glb(stage,title,resolution,rig,{state=rig?.state,onGarment
     const [{joinRig},{reduceWeights}]=await Promise.all([import('../rig/combined.js'),import('../rig/reduce.js')])
     const head=performanceSettings(rig.state)
     assembly=joinRig(posedRig(b,m),b,m,head)
+    assembly.reflections=rig.reflections===true
     if(rig.game){
       stats={changed:0}
     }else if(rig.multi){

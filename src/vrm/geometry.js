@@ -78,6 +78,38 @@ export function shadeMouth(mesh,{lit=.006,dark=.04,floor=.12}={}){
   for(const mat of [mesh.material].flat())mat.vertexColors=true
 }
 
+// A wet cornea gives a small sharp reflection. The editor's own film is part
+// of its shader; without it the eye keeps one broad haze over the pupil. The
+// lids cast no shadow in a viewer either, so the white gets it as a tint.
+export function wetEyes(eyes){
+  for(const mesh of eyes){
+    const {position}=mesh.geometry.attributes,color=new Float32Array(3*position.count)
+    const box=new T.Box3().setFromBufferAttribute(position),center=box.getCenter(new T.Vector3()),r=(box.max.y-box.min.y)/2
+    const step=(a,b,x)=>T.MathUtils.smoothstep(x,a,b)
+    for(let i=0;i<position.count;i++){
+      const y=(position.getY(i)-center.y)/r,x=Math.abs(position.getX(i)-center.x)/r
+      const v=.84*(1-.62*step(.12,.55,y))*(1-.2*step(.2,.5,-y))*(1-.45*step(.42,.85,x))
+      color.set([v,v*.985,v*.97],3*i)
+    }
+    mesh.geometry.setAttribute('color',new T.BufferAttribute(color,3))
+    for(const mat of [mesh.material].flat())if(mat.isMeshPhysicalMaterial)
+      Object.assign(mat,{vertexColors:true,transmission:0,roughness:.8,specularIntensity:.25,clearcoat:1,clearcoatRoughness:.04})
+  }
+}
+
+// Lashes and brows are thinner than a pixel. A full highlight on them turns
+// into white sparks, so they keep only a trace of it.
+export function dullFibers(root,names=['Articulated lashes','Fitted brow fibers','Peach fuzz']){
+  root.traverse(mesh=>{
+    if(!names.includes(mesh.material?.name||mesh.name))return
+    const mat=new T.MeshPhysicalMaterial({specularIntensity:0})
+    T.MeshStandardMaterial.prototype.copy.call(mat,mesh.material)
+    mat.defines={STANDARD:'',PHYSICAL:''}
+    mat.name=mesh.material.name||mesh.name;mat.roughness=Math.max(.6,mat.roughness)
+    mesh.material=mat
+  })
+}
+
 // Skin pressed under solid cloth pokes through it once a joint bends. Remove
 // it, keeping a margin inside every neckline, sleeve and hem.
 export function hideCovered(mesh,garments,{reach=.03,margin=.022}={}){

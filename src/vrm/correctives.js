@@ -47,7 +47,7 @@ export function unskinned(geometry,posed,moves){
 
 // Reads every pose from the live figure, clothes included, and restores it.
 // The shapes travel as vertex attributes until all geometry work is done.
-export async function sampleArms({ctx,state,body,garments,sources,progress}){
+export async function sampleArms({ctx,state,resting,body,garments,sources,progress}){
   const {stage}=ctx,{figure}=stage,root=ctx.runtime.root,names=root.jointNames,ids=new Map(names.map((n,i)=>[n,i]))
   const evaluate=(angles,bodyStateOnly)=>ctx.fitIdentity(false,{...state,angles},{bodyStateOnly})
   const joint=(m,name)=>new T.Vector3().fromArray(m.joints,3*ids.get(name))
@@ -80,19 +80,26 @@ export async function sampleArms({ctx,state,body,garments,sources,progress}){
       return {k:ids.get(sources.get(owner)),bind:owner.matrixWorld.clone().invert()}
     })
   }
+  // How the character lets its arms hang, as saved. A viewer that lowers the
+  // T-pose by a fixed angle spreads them or presses them into the hips.
+  // Every evaluation reuses the same buffer.
+  const hanging={joints:ctx.fitIdentity(false,{...state,pose:'relaxed',angles:resting?.angles??{}},{bodyStateOnly:true}).joints.slice()}
+  const relaxed={}
   const drivers=[]
   let done=0
   for(const [side,suffix,sign] of sides){
     const upper='upperarm'+suffix,lower='lowerarm'+suffix
+    for(const [bone,from,to] of [['Shoulder','clavicle'+suffix,upper],['UpperArm',upper,lower],['LowerArm',lower,'hand'+suffix]])
+      relaxed[side+bone]=joint(hanging,to).sub(joint(hanging,from)).normalize().toArray()
     const direction=m=>joint(m,lower).sub(joint(m,upper)).normalize().toArray()
     const driver={bone:side+'UpperArm',rest:direction(evaluate({},true)),poses:[]}
     for(const [id,[x,y,z]] of Object.entries(armPoses)){
       await progress('Fitting shoulders · '+(++done)+' / '+2*Object.keys(armPoses).length)
-      const dir=new T.Vector3(sign*x,y,z).normalize().toArray()
+      const dir=id==='Down'?relaxed[side+'UpperArm']:new T.Vector3(sign*x,y,z).normalize().toArray()
       const {angles,degrees}=fitDirections(a=>{
         const joints=evaluate(a,true).joints.slice()
         return name=>joints.subarray(3*ids.get(name),3*ids.get(name)+3)
-      },[[{joint:upper,to:lower,dir}]],{passes:6})
+      },[...id==='Down'?[[{joint:'clavicle'+suffix,to:upper,dir:relaxed[side+'Shoulder']}]]:[],[{joint:upper,to:lower,dir}]],{passes:6})
       if(!(degrees<3))throw Error('Could not pose the '+side+' arm for “'+id+'”.')
       const m=evaluate(angles,false)
       const move=({k,bind})=>new T.Matrix4().compose(new T.Vector3().fromArray(m.joints,3*k),
@@ -107,7 +114,7 @@ export async function sampleArms({ctx,state,body,garments,sources,progress}){
     drivers.push(driver)
   }
   show({})
-  return {specVersion:'1.0',drivers}
+  return {specVersion:'1.0',drivers,relaxed}
 }
 const prefix='_pose_',attribute=name=>prefix+name
 
