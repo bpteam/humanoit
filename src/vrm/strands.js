@@ -194,16 +194,49 @@ export function strandMesh({view,scalp,locks},look,{share=1,limit=tolerance,reac
   const mesh=new T.Mesh(geometry,material)
   mesh.name='Hair strands'
   mesh.dispose=()=>{geometry.dispose();material.dispose()}
-  return {mesh,sky,lockIds:Uint16Array.from(lockIds),stations:Float32Array.from(stations)}
+  const roots=new Float32Array(3*count)
+  for(let i=0;i<count;i++)roots.set(paths.subarray(i*stride,i*stride+3),3*i)
+  const {r,g,b}=new T.Color(look.hairColor)
+  return {mesh,scalp:{sky,roots,pigment:[r,g,b]},lockIds:Uint16Array.from(lockIds),stations:Float32Array.from(stations)}
 }
 
 // The editor lets the hair shade the skin below it. A viewer does not, and
-// bright scalp would show between the hairs. `matrix` maps hair to the body.
-export function shadeScalp(mesh,sky,matrix){
+// bright scalp would show between the hairs. Scalp has roots on every side and
+// also takes the color of the hair. Ears, the hairline and skin below loose
+// locks do not, so they are only shaded. `matrix` maps hair to the body.
+const skinTone=[.5,.3,.2],around=.045
+export function shadeScalp(mesh,{sky,roots,pigment},matrix){
   const {position}=mesh.geometry.attributes,color=new Uint8Array(4*position.count).fill(255)
-  const inverse=matrix.clone().invert(),p=new T.Vector3()
-  for(let i=0;i<position.count;i++)
-    color.fill(Math.round(255*sky(p.fromBufferAttribute(position,i).applyMatrix4(inverse))),4*i,4*i+3)
+  const inverse=matrix.clone().invert(),p=new T.Vector3(),d=p.clone(),sum=p.clone()
+  // The mean direction to the roots: near 0 among them, near 1 outside.
+  const oneSided=()=>{
+    let n=0
+    sum.set(0,0,0)
+    for(let i=0;i<roots.length;i+=3){
+      d.set(roots[i]-p.x,roots[i+1]-p.y,roots[i+2]-p.z)
+      const l=d.lengthSq()
+      if(l<around*around){sum.addScaledVector(d,1/Math.max(1e-6,Math.sqrt(l)));n++}
+    }
+    return n?sum.length()/n:1
+  }
+  const open=new Float32Array(position.count),dye=new Float32Array(position.count),points=new Map(),ids=[]
+  for(let i=0;i<position.count;i++){
+    const key=[0,1,2].map(k=>Math.round(1e6*position.getComponent(i,k))).join()
+    ids.push(points.get(key)??i)
+    if(!points.has(key))points.set(key,i)
+    open[i]=sky(p.fromBufferAttribute(position,i).applyMatrix4(inverse))
+    const cover=1-smoothstep(open[i],.45,.9)
+    dye[i]=cover&&cover*(1-smoothstep(oneSided(),.55,.75))
+  }
+  // A triangle fades between its corners. Stay one corner inside the hairline,
+  // or the dye ends in teeth on bare skin.
+  const inner=dye.slice(),index=mesh.geometry.index?.array??[]
+  for(let i=0;i<index.length;i+=3){
+    const corners=[ids[index[i]],ids[index[i+1]],ids[index[i+2]]],least=Math.min(...corners.map(c=>dye[c]))
+    for(const c of corners)inner[c]=Math.min(inner[c],least)
+  }
+  for(let i=0;i<position.count;i++)for(let k=0;k<3;k++)
+    color[4*i+k]=Math.round(255*open[i]*lerp(1,Math.min(1,pigment[k]/skinTone[k]),inner[ids[i]]))
   mesh.geometry.setAttribute('color',new T.BufferAttribute(color,4,true))
   mesh.material.vertexColors=true
 }

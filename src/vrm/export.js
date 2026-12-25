@@ -99,7 +99,7 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
     const m=ctx.fitIdentity(false,state),b=ctx.runtime.root
     const shapes=await transientShapes(b.head,performanceSettings(state),(i,n)=>progress('Fitting expressions · '+i+' / '+n))
     shapes.push(mouthCloseShape(b.head,performanceSettings(state)))
-    const resting=restingShape(b.head,performanceSettings(state),project.head.rawExpression)
+    const resting=restingShape(b.head,performanceSettings(state),project.head.rawExpression,project.head.expression,shapes)
     if(resting)shapes.push(resting)
     // Phones get brows and stubble as texture. Lashes stay geometry.
     if(target==='mobile'&&state.look.faceFidelity===true&&state.look.fiberOutput!=='none')state.look.fiberOutput='bake'
@@ -138,7 +138,7 @@ export async function vrmBytes(ctx,name,target='desktop',progress=async()=>{}){
         if(budget.hair.strands){
           await progress('Building hair strands…')
           strands=strandMesh(studio,state.look,{...budget.hair.strands,lights:hairLight(ctx.stage.light)})
-          shadeScalp(body,strands.sky,matrix)
+          shadeScalp(body,strands.scalp,matrix)
         }
         springs.push(...hairSprings(out,bone('Head'),body.geometry,cards,{centers:rig.frames.centers,matrix},clusters.groups,state.look.groom,budget.hair,strands))
       }

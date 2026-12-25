@@ -180,8 +180,10 @@ SurfaceInfo surfaceAt(float facing,float nasal) {
    fittingSet(p,suit,seam,fabric);
  #endif
  float waist=y-1.038-.013*smoothstep(0.,.16,x);
- if(meshTop)suit*=1.-aaPositive(waist);
- if(meshShorts)suit*=aaPositive(waist);
+ // Resting hands hang below the waist, so the sleeves belong to the top.
+ float bodice=max(aaPositive(waist),aaPositive(abs(p.x)-.235));
+ if(meshTop)suit*=1.-bodice;
+ if(meshShorts)suit*=bodice;
  if(meshTop&&meshShorts)suit=0.;
  seam*=suit;
  if(knitOpacity>=.002){

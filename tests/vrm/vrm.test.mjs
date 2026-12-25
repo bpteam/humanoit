@@ -4,7 +4,7 @@ import * as T from 'three'
 import {MeshBVH} from 'three-mesh-bvh'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {expressionNames} from '../../src/character/expressions.js'
-import {arkitNames,mouthCloseShape,presets,expressionTable,restingFace} from '../../src/vrm/expressions.js'
+import {arkitNames,mouthCloseShape,presets,expressionTable,restingFace,restingShape} from '../../src/vrm/expressions.js'
 import {fitDirections,fitTPose} from '../../src/vrm/pose.js'
 import {finishCorrectives,unskinned} from '../../src/vrm/correctives.js'
 import {bakeShape,dullCloth,hideCovered,lowerArch,shadeMouth,simplified,sinkLining,splitFace,softFibers} from '../../src/vrm/geometry.js'
@@ -272,7 +272,7 @@ test('every hair becomes a ribbon that tapers and faces both ways',()=>{
   const fibers={out,ids:Uint16Array.from([0,1,2]),shade:new Float32Array(count).fill(1)}
   const studio={view:{fibers},scalp:{project(){}},locks:{fiberLocks:Uint16Array.from([0,1,1])}}
   const look={hairColor:'#7a5230',groom:{width:100,edits:[],strandDetail:true,guideWidths:Array(guides).fill(100)}}
-  const {mesh,sky,lockIds,stations}=strandMesh(studio,look),{position,color}=mesh.geometry.attributes
+  const {mesh,scalp,lockIds,stations}=strandMesh(studio,look),{position,color}=mesh.geometry.attributes
   assert.equal(lockIds.length,position.count)
   assert.deepEqual([...new Set(lockIds)],[0,1])
   assert.equal(Math.max(...stations),N-1)
@@ -290,10 +290,45 @@ test('every hair becomes a ribbon that tapers and faces both ways',()=>{
   // Four triangles for each piece between two rows of the three ribbons.
   assert.equal(mesh.geometry.index.count,12*(position.count/2-count))
   const skin=new T.Mesh(new T.PlaneGeometry(.01,.01).translate(0,3,0),new T.MeshStandardMaterial())
-  shadeScalp(skin,sky,new T.Matrix4())
+  shadeScalp(skin,scalp,new T.Matrix4())
   assert([...skin.geometry.attributes.color.array].every(v=>v===255))
   studio.locks.fiberLocks=new Uint16Array(2)
   assert.throws(()=>strandMesh(studio,look),/changed/)
+})
+
+test('covered scalp takes the hair color, the hairline and shaded skin keep theirs',()=>{
+  const roots=[]
+  for(let x=-4;x<=4;x++)for(let z=-4;z<=4;z++)roots.push(.005*x,0,.005*z)
+  const paint=(x,open)=>{
+    const skin=new T.Mesh(new T.BufferGeometry(),new T.MeshStandardMaterial())
+    skin.geometry.setAttribute('position',new T.Float32BufferAttribute([x,0,0],3))
+    shadeScalp(skin,{sky:()=>open,roots:Float32Array.from(roots),pigment:[.01,.01,.01]},new T.Matrix4())
+    return skin.geometry.attributes.color.getX(0)
+  }
+  assert(paint(0,.4)<.05,'scalp among the roots')
+  near(paint(.03,.4),.4,.01)
+  near(paint(.2,.4),.4,.01)
+  assert.equal(paint(0,1),1)
+  const edge=new T.Mesh(new T.BufferGeometry(),new T.MeshStandardMaterial())
+  edge.geometry.setAttribute('position',new T.Float32BufferAttribute([0,0,0, .005,0,0, .005,0,.005, 0,0,0, .03,0,0, .03,0,.005],3))
+  edge.geometry.setIndex([0,1,2,3,4,5])
+  shadeScalp(edge,{sky:()=>.4,roots:Float32Array.from(roots),pigment:[.01,.01,.01]},new T.Matrix4())
+  near(edge.geometry.attributes.color.getX(0),.4,.01)
+  assert(edge.geometry.attributes.color.getX(1)<.05,'the dye stops one corner inside the edge')
+})
+
+test('a resting smile stays mild, and strong mouth shapes end where they did',()=>{
+  const rawControls=['mouthCornerPullL','mouthCornerPullR','eyeCheekRaiseL','eyeCheekRaiseR','mouthDimpleL','mouthDimpleR']
+  const head={rawControls,previewPose:()=>raw=>Float32Array.from([raw[0],raw[1],raw[2]])}
+  const shapes=[{name:'mouthSmileLeft',delta:Float32Array.of(1,0,0)},{name:'mouthFrownRight',delta:Float32Array.of(0,-1,0)},{name:'jawOpen',delta:Float32Array.of(0,0,1)},
+    {name:'mouthPucker',delta:Float32Array.of(-.5,-.5,0)}]
+  assert.equal(restingShape(head,{},{},{},shapes),null)
+  const {delta}=restingShape(head,{},{},{smile:.64},shapes)
+  near(delta[0],.35);near(delta[1],.35)
+  near(delta[0]+shapes[0].delta[0],1)
+  near(delta[1]+shapes[1].delta[1],-1)
+  assert.deepEqual([...shapes[2].delta],[0,0,1])
+  near(delta[0]+shapes[3].delta[0],-.5);near(delta[1]+shapes[3].delta[1],-.5)
 })
 
 test('a pose corrective restores the posed surface under four-weight skinning',()=>{

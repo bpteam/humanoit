@@ -9,14 +9,30 @@ export const arkitNames=[...expressionNames,'mouthClose']
 // them the arches sit too high: the upper teeth hide, the lower ones stick out.
 export const restingFace=raw=>Object.fromEntries(Object.entries(raw??{}).filter(([key])=>
   /^(CTRL_expressions\.)?(teeth|mouthLipsThi)/.test(key)&&raw[key]))
-export function restingShape(head,settings,raw){
-  const fit=restingFace(raw)
-  if(!Object.keys(fit).length)return null
+// Viewers start from a blank face. A project that smiles keeps a trace of it,
+// mild enough for speech and blinks on top.
+const softSmile=.35
+const smileOf=(expression,side)=>Math.min(softSmile,Math.max(0,expression?.smile??0,expression?.['smile'+side]??0))
+const smileControls=(side,v)=>({['mouthCornerPull'+side]:v,['eyeCheekRaise'+side]:.24*v,['mouthDimple'+side]:.12*v})
+export function restingShape(head,settings,raw,expression,shapes=[]){
+  const fit=Object.fromEntries(Object.entries(restingFace(raw)).map(([key,v])=>[key.replace('CTRL_expressions.',''),v]))
+  const smiles=[['L','Left'],['R','Right']].map(([side,name])=>({name,controls:smileControls(side,smileOf(expression,side))}))
+    .filter(({controls})=>Object.values(controls).some(Boolean))
+  if(!Object.keys(fit).length&&!smiles.length)return null
   const pose=head.previewPose(settings),rest=pose(poseRaw(head.rawControls,{})).slice()
-  const names=Object.fromEntries(Object.entries(fit).map(([key,v])=>[key.replace('CTRL_expressions.',''),v]))
-  const delta=pose(poseRaw(head.rawControls,names)).slice()
-  for(let i=0;i<delta.length;i++)delta[i]=Math.abs(delta[i]-rest[i])<1e-6?0:delta[i]-rest[i]
-  return {name:'restingFit',delta}
+  const change=controls=>{
+    const delta=pose(poseRaw(head.rawControls,controls)).slice()
+    for(let i=0;i<delta.length;i++)delta[i]=Math.abs(delta[i]-rest[i])<1e-6?0:delta[i]-rest[i]
+    return delta
+  }
+  // A full smile then ends where it did before. Frowns and rounded lips let go
+  // of it: stretched corners would push the lips into the teeth.
+  for(const {name,controls} of smiles){
+    const smile=change(controls)
+    for(const shape of shapes)if(['mouthSmile'+name,'mouthFrown'+name,'mouthPucker'].includes(shape.name))
+      shape.delta=shape.delta.map((v,i)=>v-smile[i])
+  }
+  return {name:'restingFit',delta:change(Object.assign({},fit,...smiles.map(s=>s.controls)))}
 }
 
 // ARKit closes the lips on top of an open jaw: jawOpen and mouthClose at equal
